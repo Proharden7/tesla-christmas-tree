@@ -1,5 +1,7 @@
 /**
- * 粒子状态插值引擎：管理装饰物、拍立得照片与 3D 礼盒在「树形 / 星云 / 放大聚焦」间的平滑过渡。
+ * V3 统一双态状态机：
+ * 所有物理 3D 对象（松针、金属挂球、礼盒+丝带、拍立得照片、星点灯珠）统一由
+ * treePos/treeRot/baseScale ↔ scatterPos/spinSpeed 状态机驱动平滑飞散与聚合。
  */
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
@@ -10,6 +12,7 @@ const _tmpScale = new THREE.Vector3();
 const _tmpTarget = new THREE.Vector3();
 const _invMatrix = new THREE.Matrix4();
 const _focusWorld = new THREE.Vector3();
+const _euler = new THREE.Euler();
 
 export const particleSystem = [];
 export const instancedMeshes = [];
@@ -22,51 +25,37 @@ export function registerInstancedMesh(mesh) {
 export class Particle {
     /**
      * @param {THREE.Object3D} mesh
-     * @param {'BOX'|'GOLD_BOX'|'GOLD_SPHERE'|'RED'|'CANE'|'PHOTO'|'GIFT'|'DUST'} type
+     * @param {'NEEDLE'|'ORNAMENT'|'ACCENT'|'GIFT'|'FAIRY'|'PHOTO'|'DUST'} type
      * @param {boolean} isDust
-     * @param {{mesh: THREE.InstancedMesh, index: number} | null} instanced
+     * @param {Array<{mesh: THREE.InstancedMesh, index: number}> | {mesh: THREE.InstancedMesh, index: number} | null} instanced
      */
     constructor(mesh, type, isDust = false, instanced = null) {
         this.mesh = mesh;
         this.type = type;
         this.isDust = isDust;
-        this.instanced = instanced;
+        this.instances = Array.isArray(instanced) ? instanced : instanced ? [instanced] : [];
 
         this.posTree = new THREE.Vector3();
+        this.rotTree = new THREE.Euler();
         this.posScatter = new THREE.Vector3();
         this.baseScale = mesh.scale.x;
 
-        const speedMult = type === 'PHOTO' || type === 'GIFT' ? 0.28 : 1.8;
+        const speedMult = type === 'PHOTO' ? 0.28 : type === 'GIFT' ? 0.95 : 1.75;
         this.spinSpeed = new THREE.Vector3(
             (Math.random() - 0.5) * speedMult,
             (Math.random() - 0.5) * speedMult,
             (Math.random() - 0.5) * speedMult
         );
-        this.bobPhase = Math.random() * Math.PI * 2;
+        this.twinklePhase = Math.random() * Math.PI * 2;
+        this.twinkleSpeed = 2.0 + Math.random() * 3.5;
 
-        this.calculatePositions();
+        this.randomizeScatterPosition();
     }
 
-    calculatePositions() {
-        this.randomizeScatterPosition(this.isDust ? 11 : 9, this.isDust ? 22 : 14);
-
-        if (this.type === 'PHOTO' || this.type === 'GIFT') {
-            this.posTree.set(0, 0, 0);
-            return;
-        }
-
-        const h = CONFIG.particles.treeHeight;
-        const t = Math.pow(Math.random(), 0.85);
-        const y = t * h - h / 2;
-
-        const rMax = Math.max(CONFIG.particles.treeRadius * (1.0 - t), 0.45);
-        const angle = t * 44 * Math.PI + Math.random() * Math.PI * 2;
-        const r = rMax * (0.68 + Math.random() * 0.38);
-
-        this.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-    }
-
-    randomizeScatterPosition(minR, spread) {
+    randomizeScatterPosition() {
+        const isHero = this.type === 'GIFT' || this.type === 'PHOTO';
+        const minR = this.isDust ? 11 : isHero ? 8.5 : 9.5;
+        const spread = this.isDust ? 22 : isHero ? 14 : 16;
         const r = minR + Math.random() * spread;
         const theta = Math.random() * Math.PI * 2;
         const phi = Math.acos(2 * Math.random() - 1);
@@ -82,8 +71,9 @@ export class Particle {
 
         let target;
         if (isFocused) {
-            // 始终飞到相机正前方中心，保证无论视角如何旋转都稳稳居中放大且不遮挡底部浮条
-            _focusWorld.set(0, 0.75, -17.5).applyMatrix4(camera.matrixWorld);
+            const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+            const focusDist = aspect < 1.0 ? -21.0 : -17.5;
+            _focusWorld.set(0, 0.75, focusDist).applyMatrix4(camera.matrixWorld);
             _invMatrix.copy(mainGroup.matrixWorld).invert();
             target = _tmpTarget.copy(_focusWorld).applyMatrix4(_invMatrix);
         } else if (mode === 'SCATTER' || mode === 'FOCUS') {
@@ -92,18 +82,11 @@ export class Particle {
             target = this.posTree;
         }
 
-        const moveK = isFocused ? 5.5 : this.type === 'PHOTO' || this.type === 'GIFT' ? 2.6 : 2.2;
+        const moveK = isFocused ? 5.8 : this.type === 'PHOTO' || this.type === 'GIFT' ? 2.8 : 2.4;
         this.mesh.position.lerp(target, damp(moveK, dt));
-
-        if (this.type === 'GIFT' && !isFocused) {
-            // 礼盒轻微悬浮呼吸
-            const bob = Math.sin(clock.elapsedTime * 1.8 + this.bobPhase) * 0.015;
-            this.mesh.position.y += bob;
-        }
 
         if (mode === 'SCATTER' || (mode === 'FOCUS' && !isFocused)) {
             if (this.type === 'PHOTO') {
-                // 散开模式下让拍立得略微朝向镜头，方便用户点击阅读
                 this.mesh.lookAt(camera.position);
             } else {
                 this.mesh.rotation.x += this.spinSpeed.x * dt;
@@ -112,17 +95,21 @@ export class Particle {
             }
         } else if (mode === 'TREE') {
             if (this.type === 'PHOTO') {
+                // 紧密贴合树冠表面朝外
                 this.mesh.lookAt(0, this.mesh.position.y, 0);
                 this.mesh.rotateY(Math.PI);
-            } else if (this.type === 'GIFT') {
-                const k = damp(3.0, dt);
-                this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, 0, k);
-                this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, 0, k);
+                this.mesh.rotateX(this.rotTree.x);
+                this.mesh.rotateZ(this.rotTree.z);
+            } else if (this.type === 'GIFT' || this.type === 'NEEDLE') {
+                const k = damp(3.5, dt);
+                this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, this.rotTree.x, k);
+                this.mesh.rotation.y = THREE.MathUtils.lerp(this.mesh.rotation.y, this.rotTree.y, k);
+                this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, this.rotTree.z, k);
             } else {
-                const k = damp(1.2, dt);
-                this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, 0, k);
-                this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, 0, k);
-                this.mesh.rotation.y += 0.45 * dt;
+                const k = damp(1.4, dt);
+                this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, this.rotTree.x, k);
+                this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, this.rotTree.z, k);
+                this.mesh.rotation.y += 0.4 * dt;
             }
         }
 
@@ -133,35 +120,43 @@ export class Particle {
         const scaleGoal = this.targetScale(mode, isFocused, lightUp);
         this.mesh.scale.lerp(_tmpScale.setScalar(scaleGoal), damp(5.2, dt));
 
-        if (this.instanced) {
+        if (this.instances.length) {
             this.mesh.updateMatrix();
-            this.instanced.mesh.setMatrixAt(this.instanced.index, this.mesh.matrix);
+            for (const ref of this.instances) {
+                ref.mesh.setMatrixAt(ref.index, this.mesh.matrix);
+            }
         }
     }
 
     targetScale(mode, isFocused, lightUp) {
-        if (lightUp < 0.08 && this.type !== 'PHOTO') return 0.0001;
+        if (lightUp < 0.05 && this.type !== 'PHOTO') return 0.0001;
 
-        const reveal = this.type === 'PHOTO' || this.type === 'GIFT'
-            ? THREE.MathUtils.smoothstep(lightUp, 0.25, 0.95)
-            : THREE.MathUtils.smoothstep(lightUp, 0.1, 0.85);
+        const hNorm = THREE.MathUtils.clamp((this.posTree.y + CONFIG.particles.treeHeight * 0.5) / CONFIG.particles.treeHeight, 0, 1);
+        const reveal = THREE.MathUtils.smoothstep(lightUp * 1.18, hNorm - 0.14, hNorm + 0.06);
 
         if (this.isDust) {
             if (mode === 'TREE') return 0.0001;
-            return this.baseScale * (0.8 + 0.4 * Math.sin(clock.elapsedTime * 3.6 + this.bobPhase)) * reveal;
+            return this.baseScale * (0.75 + 0.4 * Math.sin(clock.elapsedTime * 3.2 + this.twinklePhase)) * reveal;
+        }
+        if (this.type === 'FAIRY') {
+            const twinkle = 0.55 + 0.65 * Math.max(0, Math.sin(clock.elapsedTime * this.twinkleSpeed + this.twinklePhase));
+            return this.baseScale * twinkle * reveal;
         }
         if (this.type === 'PHOTO') {
-            if (mode === 'FOCUS') return isFocused ? 3.35 : this.baseScale * 0.7;
-            if (mode === 'SCATTER') return this.baseScale * 2.15;
+            if (mode === 'FOCUS') return isFocused ? 3.25 : this.baseScale * 0.65;
+            if (mode === 'SCATTER') return this.baseScale * 1.65;
             return this.baseScale * reveal;
         }
+        if (this.type === 'NEEDLE' && (mode === 'SCATTER' || mode === 'FOCUS')) {
+            return this.baseScale * 0.45;
+        }
         if (this.type === 'GIFT') {
-            const hoverMul = this.mesh.userData.hovered ? 1.18 : 1.0;
-            if (mode === 'SCATTER') return this.baseScale * 1.18 * hoverMul;
-            if (mode === 'FOCUS') return this.baseScale * 0.75;
+            const hoverMul = this.mesh.userData.hovered ? 1.15 : 1.0;
+            if (mode === 'SCATTER') return this.baseScale * 1.12 * hoverMul;
+            if (mode === 'FOCUS') return this.baseScale * 0.7;
             return this.baseScale * hoverMul * reveal;
         }
-        if (mode === 'FOCUS') return this.baseScale * 0.75;
+        if (mode === 'FOCUS') return this.baseScale * 0.72;
         return this.baseScale * reveal;
     }
 }

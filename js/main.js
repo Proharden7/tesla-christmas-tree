@@ -4,10 +4,10 @@
 import * as THREE from 'three';
 import { CONFIG, STATE, applyQuality, resolveInitialTheme } from './config.js';
 import { initScene, composer, controls, mainGroup, camera, renderer, clock, updateSceneTheme } from './scene.js';
-import { createTree, createDust, updateTreeVisuals, getGiftMeshes } from './tree.js';
+import { createTree, createDust, updateTreeVisuals, getGiftRaycastTarget } from './tree.js';
 import { createSnow, updateSnow } from './snow.js';
 import { initPhotos, loadInitialPhotos, getPhotoMeshes } from './photos.js';
-import { updateParticles } from './particle.js';
+import { updateParticles, particleSystem } from './particle.js';
 import { loadGifts } from './gifts.js';
 import { damp } from './utils.js';
 import {
@@ -38,7 +38,7 @@ function boot() {
     const gifts = loadGifts();
 
     initScene();
-    createTree(gifts);
+    createTree();
     createDust();
     createSnow();
     initPhotos();
@@ -61,8 +61,9 @@ function bindCanvasInteractions() {
     dom.addEventListener('pointermove', (e) => {
         if (STATE.uiHidden && document.querySelector('.modal-backdrop:not([hidden])')) return;
         const hit = raycastInteractive(e.clientX, e.clientY);
-        getGiftMeshes().forEach((g) => {
-            g.userData.hovered = hit?.type === 'gift' && hit.index === g.userData.giftIndex;
+        const giftParticles = particleSystem.filter((p) => p.type === 'GIFT');
+        giftParticles.forEach((p, idx) => {
+            p.mesh.userData.hovered = hit?.type === 'gift' && hit.instanceId === idx;
         });
         dom.style.cursor = hit ? 'pointer' : 'grab';
     });
@@ -89,11 +90,13 @@ function raycastInteractive(clientX, clientY) {
 
     raycaster.setFromCamera(pointerNDC, camera);
 
-    const giftHits = raycaster.intersectObjects(getGiftMeshes(), true);
-    if (giftHits.length) {
-        let obj = giftHits[0].object;
-        while (obj && obj.userData.giftIndex === undefined) obj = obj.parent;
-        if (obj) return { type: 'gift', index: obj.userData.giftIndex };
+    const giftInstanced = getGiftRaycastTarget();
+    if (giftInstanced) {
+        const giftHits = raycaster.intersectObject(giftInstanced, false);
+        if (giftHits.length && typeof giftHits[0].instanceId === 'number') {
+            const instanceId = giftHits[0].instanceId;
+            return { type: 'gift', instanceId, index: instanceId % 6 };
+        }
     }
 
     const photoHits = raycaster.intersectObjects(getPhotoMeshes(), true);

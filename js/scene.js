@@ -1,12 +1,15 @@
 /**
- * Three.js 场景搭建：夜空大气渐晕背景、柔和 Bloom 后期、灯光、环境贴图与轨道控制。
+ * Three.js V3 物理 PBR 场景搭建：
+ * - 纯正深邃夜空黑背景（#050609 / #05070e，无泥泞渐变）
+ * - 程序化 Light-Dome PMREM 环境反射贴图（零外部 HDR，金属球/丝带/五角星自然高光）
+ * - 真实树内/星顶光源 + 节制高阈值 UnrealBloomPass（只点亮真正发光体）
+ * - 自适应桌面横屏 & 手机竖屏相机距
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import { CONFIG, STATE, THEMES } from './config.js';
 
@@ -20,11 +23,10 @@ export let bloomPass;
 
 export const clock = new THREE.Clock();
 
+let hemiLight = null;
+let keyLight = null;
 let innerLight = null;
-let spotWarm = null;
-let spotCool = null;
-let fillLight = null;
-let skyMat = null;
+let rimLight = null;
 
 const _bgGold = new THREE.Color(THEMES.gold.bg);
 const _bgIce = new THREE.Color(THEMES.ice.bg);
@@ -36,10 +38,10 @@ export function initScene() {
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(theme.bg);
-    scene.fog = new THREE.FogExp2(theme.fog, 0.0095);
+    scene.fog = new THREE.FogExp2(theme.fog, 0.0075);
 
     camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000);
-    camera.position.set(0, 1.4, CONFIG.camera.z);
+    camera.position.set(0, 2.0, computeResponsiveCameraZ());
 
     renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -57,13 +59,11 @@ export function initScene() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
 
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     container.appendChild(renderer.domElement);
 
-    setupSkyBackdrop();
-
     mainGroup = new THREE.Group();
-    mainGroup.position.y = 1.65;
+    mainGroup.position.y = 1.4;
     scene.add(mainGroup);
 
     setupEnvironment();
@@ -74,82 +74,61 @@ export function initScene() {
     window.addEventListener('resize', onResize);
 }
 
-/**
- * 全屏径向夜空大气渐晕（替代生硬死黑，暗环境车机不刺眼）。
- */
-function setupSkyBackdrop() {
-    skyMat = new THREE.ShaderMaterial({
-        depthTest: false,
-        depthWrite: false,
-        uniforms: {
-            uThemeMix: { value: STATE.themeMix },
-            uGoldCenter: { value: new THREE.Vector3(...THEMES.gold.skyCenter) },
-            uGoldEdge: { value: new THREE.Vector3(...THEMES.gold.skyEdge) },
-            uIceCenter: { value: new THREE.Vector3(...THEMES.ice.skyCenter) },
-            uIceEdge: { value: new THREE.Vector3(...THEMES.ice.skyEdge) },
-        },
-        vertexShader: /* glsl */ `
-            varying vec2 vUv;
-            void main() {
-                vUv = uv;
-                gl_Position = vec4(position.xy, 0.9999, 1.0);
-            }
-        `,
-        fragmentShader: /* glsl */ `
-            uniform float uThemeMix;
-            uniform vec3 uGoldCenter;
-            uniform vec3 uGoldEdge;
-            uniform vec3 uIceCenter;
-            uniform vec3 uIceEdge;
-            varying vec2 vUv;
-
-            void main() {
-                vec2 p = (vUv - vec2(0.5, 0.48)) * vec2(1.45, 1.15);
-                float d = clamp(length(p), 0.0, 1.2);
-                float falloff = smoothstep(0.0, 1.05, d);
-
-                vec3 goldCol = mix(uGoldCenter, uGoldEdge, falloff);
-                vec3 iceCol = mix(uIceCenter, uIceEdge, falloff);
-                vec3 col = mix(goldCol, iceCol, uThemeMix);
-
-                gl_FragColor = vec4(col, 1.0);
-            }
-        `,
-    });
-
-    const skyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMat);
-    skyQuad.frustumCulled = false;
-    skyQuad.renderOrder = -100;
-    scene.add(skyQuad);
+function computeResponsiveCameraZ() {
+    const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+    if (aspect >= 1.0) return CONFIG.camera.z;
+    // 竖屏手机端自动拉远相机，保证整棵树与环形小火车完整居中不裁边
+    return THREE.MathUtils.clamp(CONFIG.camera.z / Math.max(aspect * 1.18, 0.62), 54, 82);
 }
 
+/**
+ * 程序化 Light-Dome 环境贴图，让金属球、金星和缎带呈现真实环境高光。
+ */
 function setupEnvironment() {
+    const domeScene = new THREE.Scene();
+    domeScene.background = new THREE.Color(0x090b10);
+
+    const makePanel = (color, intensity, pos, size) => {
+        const mesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(size[0], size[1]),
+            new THREE.MeshBasicMaterial({
+                color: new THREE.Color(color).multiplyScalar(intensity),
+                side: THREE.DoubleSide,
+            })
+        );
+        mesh.position.set(...pos);
+        mesh.lookAt(0, 0, 0);
+        domeScene.add(mesh);
+    };
+
+    makePanel(0xfff0d4, 4.2, [10, 14, 14], [14, 10]);   // 暖金主反光灯箱
+    makePanel(0xffd28a, 3.0, [0, 18, 0], [18, 18]);     // 顶棚柔光漫反射
+    makePanel(0x88b4ff, 2.2, [-16, 6, -12], [14, 12]);  // 冷月光侧轮廓反射
+    makePanel(0xc83a44, 1.4, [0, -14, 10], [16, 8]);    // 底部暖红微弱反光
+
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.65;
+    scene.environment = pmrem.fromScene(domeScene, 0.04).texture;
+    scene.environmentIntensity = 1.05;
     pmrem.dispose();
 }
 
 function setupLights() {
-    scene.add(new THREE.AmbientLight(0xfff6ea, 0.68));
+    hemiLight = new THREE.HemisphereLight(0xfff4e0, 0x161b26, 0.62);
+    scene.add(hemiLight);
 
-    innerLight = new THREE.PointLight(0xffaa66, 2.1, 24);
-    innerLight.position.set(0, 3.5, 0);
+    keyLight = new THREE.DirectionalLight(0xfff1d6, 1.35);
+    keyLight.position.set(18, 28, 26);
+    scene.add(keyLight);
+
+    innerLight = new THREE.PointLight(0xff9e44, 3.2, 26, 1.4);
+    innerLight.position.set(0, 2.5, 0);
     mainGroup.add(innerLight);
 
-    spotWarm = new THREE.SpotLight(0xffcf8b, 520);
-    spotWarm.position.set(26, 38, 36);
-    spotWarm.angle = 0.58;
-    spotWarm.penumbra = 0.75;
-    scene.add(spotWarm);
-
-    spotCool = new THREE.SpotLight(0x88b4ff, 380);
-    spotCool.position.set(-28, 20, -30);
-    scene.add(spotCool);
-
-    fillLight = new THREE.DirectionalLight(0xffe9cf, 0.65);
-    fillLight.position.set(0, 5, 44);
-    scene.add(fillLight);
+    rimLight = new THREE.SpotLight(0x7aa8ff, 340);
+    rimLight.position.set(-28, 22, -28);
+    rimLight.angle = 0.62;
+    rimLight.penumbra = 0.8;
+    scene.add(rimLight);
 }
 
 function setupControls() {
@@ -159,7 +138,7 @@ function setupControls() {
     controls.enablePan = false;
     controls.minDistance = CONFIG.camera.minDistance;
     controls.maxDistance = CONFIG.camera.maxDistance;
-    controls.target.set(0, 0.9, 0);
+    controls.target.set(0, 0.7, 0);
 
     controls.addEventListener('start', () => {
         STATE.userControllingCamera = true;
@@ -192,18 +171,11 @@ export function updateSceneTheme(mix) {
     scene.background.copy(_tmpColor);
     scene.fog.color.copy(_tmpColor);
 
-    if (skyMat) {
-        skyMat.uniforms.uThemeMix.value = mix;
-    }
-
     if (innerLight) {
-        innerLight.color.setHex(0xffaa66).lerp(new THREE.Color(0xb49cff), mix);
+        innerLight.color.setHex(0xff9e44).lerp(new THREE.Color(0xb8a6ff), mix);
     }
-    if (spotWarm) {
-        spotWarm.color.setHex(0xffcf8b).lerp(new THREE.Color(0xd2d8ff), mix);
-    }
-    if (fillLight) {
-        fillLight.color.setHex(0xffe9cf).lerp(new THREE.Color(0xe6ecff), mix);
+    if (keyLight) {
+        keyLight.color.setHex(0xfff1d6).lerp(new THREE.Color(0xeaf0ff), mix);
     }
 
     bloomPass.strength = THREE.MathUtils.lerp(THEMES.gold.bloomStrength, THEMES.ice.bloomStrength, mix);
@@ -217,6 +189,15 @@ export function onResize() {
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+
+    // 若用户未主动缩放拖拽，根据新长宽比自动微调相机视距
+    if (!STATE.userControllingCamera && controls) {
+        const targetZ = computeResponsiveCameraZ();
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        camera.position.copy(controls.target).addScaledVector(dir, targetZ);
+        controls.update();
+    }
+
     renderer.setSize(w, h);
     composer.setSize(w, h);
     if (bloomPass) bloomPass.setSize(w, h);

@@ -1,5 +1,5 @@
 /**
- * 拍立得照片墙：预置高审美插画拍立得、支持本地选图挂树、清除照片与点击放大。
+ * V3 拍立得照片墙：预置 22 张紧密镶嵌在树冠表面的拍立得照片，散开时同步爆散成 3D 漂浮画廊。
  */
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
@@ -16,9 +16,9 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const photoMeshGroup = new THREE.Group();
 const textureLoader = new THREE.TextureLoader();
 
-const BACKING_GEO = new THREE.BoxGeometry(1.48, 1.72, 0.05);
+const BACKING_GEO = new THREE.BoxGeometry(1.36, 1.60, 0.05);
 const BACKING_MAT = new THREE.MeshStandardMaterial({
-    color: 0xd6cfc0,
+    color: 0xddd6c7,
     metalness: 0.08,
     roughness: 0.78,
 });
@@ -51,10 +51,16 @@ export async function loadInitialPhotos() {
     }
 
     if (photoCount() === 0) {
-        const total = getBundledCardCount();
-        for (let i = 0; i < total; i++) {
-            const { texture, title } = createBundledPolaroidTexture(i);
-            addPhotoToScene(texture, { title, isBundled: true });
+        const artTotal = getBundledCardCount();
+        const targetCount = CONFIG.photos.initialCount;
+        // 缓存 12 套纹理并在 22 张拍立得上复用，兼顾显存与高密度树冠效果
+        const cached = [];
+        for (let a = 0; a < artTotal; a++) {
+            cached.push(createBundledPolaroidTexture(a));
+        }
+        for (let i = 0; i < targetCount; i++) {
+            const item = cached[i % artTotal];
+            addPhotoToScene(item.texture, { title: item.title, isBundled: true });
         }
     }
 }
@@ -87,12 +93,11 @@ function loadPhoto(url, title = '圣诞回忆') {
 
 export function addPhotoToScene(texture, meta = {}) {
     if (photoCount() >= CONFIG.photos.maxCount) {
-        texture.dispose();
         return false;
     }
 
-    const width = 1.4;
-    const height = 1.64;
+    const width = 1.28;
+    const height = 1.52;
 
     const backing = new THREE.Mesh(BACKING_GEO, BACKING_MAT);
     const photoMat = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
@@ -101,7 +106,7 @@ export function addPhotoToScene(texture, meta = {}) {
 
     const group = new THREE.Group();
     group.add(backing, photoPlane);
-    group.scale.setScalar(0.86);
+    group.scale.setScalar(0.84);
     group.userData = {
         photoIndex: photoCount(),
         title: meta.title || '圣诞记忆',
@@ -129,26 +134,29 @@ export function updatePhotoLayout() {
     if (!photos.length) return;
 
     const fullH = CONFIG.particles.treeHeight;
-    const h = fullH * 0.84;
+    const h = fullH * 0.80;
     const stepY = h / photos.length;
 
     photos.forEach((p, i) => {
-        const y = -h / 2 + stepY * i + stepY * 0.5;
-        const normalizedH = (y + fullH / 2) / fullH;
+        const y = -h * 0.5 + stepY * i + stepY * 0.45;
+        const normalizedH = THREE.MathUtils.clamp((y + fullH / 2) / fullH, 0, 1);
 
-        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH), 1.2) + 2.35;
+        // 紧密贴合在树冠表面挂件之间（不再远离树身漂浮）
+        const tierWave = 1.0 + 0.12 * Math.sin(normalizedH * Math.PI * 13.0);
+        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH * 0.94) * tierWave, 0.9) + 0.52;
         const angle = normalizedH * Math.PI * 2 * CONFIG.photos.loops + i * GOLDEN_ANGLE;
 
         p.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+        p.rotTree.set(-0.18, 0, ((i % 3) - 1) * 0.12);
         p.mesh.userData.photoIndex = i;
 
-        // 散开模式下也摆在清晰可见的弧形星云区
-        const sAngle = (i / photos.length) * Math.PI * 2;
-        const sr = 11 + (i % 3) * 3.5;
+        // 散开模式时向空间展开成饱满 3D 照片星云画廊
+        const sAngle = (i / photos.length) * Math.PI * 2 + (i % 2) * 0.3;
+        const sr = 9.5 + (i % 4) * 3.2;
         p.posScatter.set(
             Math.cos(sAngle) * sr,
-            ((i % 5) - 2) * 2.6,
-            Math.sin(sAngle) * sr * 0.75 + 2.0
+            ((i % 5) - 2) * 2.5 + Math.sin(i) * 0.8,
+            Math.sin(sAngle) * sr * 0.82 + 1.5
         );
     });
 }
@@ -158,7 +166,6 @@ export function handleImageUpload(event, onUploaded) {
     event.target.value = '';
     if (!files.length) return 0;
 
-    // 首次用户上传照片时，若当前全是内置占位卡，先自动清掉占位卡让树上展示用户自己的照片
     const hasOnlyBundled = photoMeshGroup.children.length > 0 &&
         photoMeshGroup.children.every((g) => g.userData.isBundled);
     if (hasOnlyBundled) {
@@ -193,11 +200,15 @@ export function handleImageUpload(event, onUploaded) {
 }
 
 export function clearAllPhotos() {
+    const disposedTex = new Set();
     while (photoMeshGroup.children.length > 0) {
         const group = photoMeshGroup.children[0];
         photoMeshGroup.remove(group);
         const plane = group.children[1];
-        if (plane?.material?.map) plane.material.map.dispose();
+        if (plane?.material?.map && !disposedTex.has(plane.material.map)) {
+            disposedTex.add(plane.material.map);
+            plane.material.map.dispose();
+        }
         if (plane?.material) plane.material.dispose();
         if (plane?.geometry) plane.geometry.dispose();
     }

@@ -1,5 +1,5 @@
 /**
- * 柔和景深淡化飘雪系统：降低远景与边缘雪花亮度，车机夜间屏幕不刺眼。
+ * V3 细雪系统：纯黑夜空下的柔和景深细雪点缀，不遮挡树冠，夜间不刺眼。
  */
 import * as THREE from 'three';
 import { CONFIG, STATE, THEMES } from './config.js';
@@ -27,7 +27,7 @@ export function createSnow() {
         positions[i * 3 + 2] = THREE.MathUtils.randFloatSpread(AREA.z);
         seeds[i] = Math.random();
 
-        fallSpeeds[i] = 3.2 + Math.random() * 6.5;
+        fallSpeeds[i] = 3.2 + Math.random() * 6.2;
         swayAmounts[i] = 0.14 + Math.random() * 0.45;
     }
 
@@ -54,14 +54,13 @@ export function createSnow() {
                 vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
                 gl_Position = projectionMatrix * mvPos;
 
-                // 基于深度柔和衰减，远景与近景过近雪花均不过曝
                 float depth = -mvPos.z;
-                float farFade = smoothstep(85.0, 22.0, depth);
+                float farFade = smoothstep(88.0, 22.0, depth);
                 float nearFade = smoothstep(6.0, 18.0, depth);
-                vDepthAlpha = farFade * nearFade * (0.35 + 0.45 * aSeed);
+                vDepthAlpha = farFade * nearFade * (0.35 + 0.55 * aSeed);
 
                 float distScale = 165.0 / max(depth, 10.0);
-                gl_PointSize = (0.45 + aSeed * 0.72) * distScale * uPixelRatio;
+                gl_PointSize = (0.38 + aSeed * 0.62) * distScale * uPixelRatio;
             }
         `,
         fragmentShader: /* glsl */ `
@@ -75,9 +74,9 @@ export function createSnow() {
                 vec2 uv = gl_PointCoord - 0.5;
                 float d = length(uv);
                 if (d > 0.5) discard;
-                float soft = exp(-d * d * 12.0) * smoothstep(0.5, 0.25, d);
+                float soft = exp(-d * d * 14.0) * smoothstep(0.5, 0.25, d);
                 vec3 col = mix(uGoldSnow, uIceSnow, uThemeMix);
-                gl_FragColor = vec4(col, soft * vDepthAlpha * 0.36);
+                gl_FragColor = vec4(col, soft * vDepthAlpha * 0.44);
             }
         `,
     });
