@@ -2,7 +2,7 @@
  * UI 控制层：主题切换、倒计时、祝福语编辑、音乐开关、摄像头引导、照片上传、礼盒弹窗与定制。
  */
 import { STATE, THEMES } from './config.js';
-import { handleImageUpload, clearAllPhotos, photoCount, getPhotoParticleByIndex } from './photos.js';
+import { handleImageUpload, clearAllPhotos, photoCount, getPhotoParticleByIndex, hasCustomPhotos, loadShijiuGallery } from './photos.js';
 import { toggleMusic, isMusicPlaying } from './music.js';
 import { startGestures, stopGestures } from './gestures.js';
 import { saveGifts, resetGifts } from './gifts.js';
@@ -138,14 +138,21 @@ function bindBottomDock() {
         if (!count) showToast('未检测到可用的图片文件');
     });
 
-    document.getElementById('clear-photos-btn')?.addEventListener('click', () => {
+    document.getElementById('clear-photos-btn')?.addEventListener('click', async () => {
         if (photoCount() === 0) {
-            showToast('树上当前没有照片');
+            await loadShijiuGallery();
+            showToast('已恢复十九圣诞照片墙');
             return;
         }
+        const hadCustom = hasCustomPhotos();
         if (STATE.mode === 'FOCUS') exitPhotoFocus();
         clearAllPhotos();
-        showToast('已清除树上照片，可随时点击「挂照片到树上」重新添加');
+        if (hadCustom) {
+            await loadShijiuGallery();
+            showToast('已清除上传照片，已恢复十九圣诞照片墙');
+        } else {
+            showToast('已清除树上照片，再次点击可恢复十九照片墙');
+        }
     });
 
     document.getElementById('hide-ui-btn')?.addEventListener('click', () => {
@@ -283,9 +290,26 @@ export function openGiftModal(index = 0) {
     const titleEl = document.getElementById('gift-modal-title');
     const msgEl = document.getElementById('gift-modal-message');
     const tagEl = document.getElementById('gift-modal-tag');
-    if (tagEl) tagEl.textContent = `SURPRISE GIFT #0${currentGiftIdx + 1}`;
+    const photoWrap = document.getElementById('gift-modal-photo-wrap');
+    const photoImg = document.getElementById('gift-modal-photo');
+    const photoBadge = document.getElementById('gift-modal-badge');
+    const emblemWrap = document.getElementById('gift-modal-emblem-wrap');
+    const emblemIcon = document.getElementById('gift-modal-emblem-icon');
+
+    if (tagEl) tagEl.textContent = gift.tag || `SURPRISE GIFT #0${currentGiftIdx + 1}`;
     if (titleEl) titleEl.textContent = gift.title;
     if (msgEl) msgEl.textContent = gift.message;
+
+    if (gift.image) {
+        if (photoImg) photoImg.src = gift.image;
+        if (photoBadge) photoBadge.textContent = gift.icon || '🎁';
+        if (photoWrap) photoWrap.hidden = false;
+        if (emblemWrap) emblemWrap.hidden = true;
+    } else {
+        if (emblemIcon) emblemIcon.textContent = gift.icon || '🎁';
+        if (photoWrap) photoWrap.hidden = true;
+        if (emblemWrap) emblemWrap.hidden = false;
+    }
 
     openModal('gift-modal');
     spawnModalSparkles();
@@ -324,7 +348,8 @@ export function zoomPhotoByIndex(index = 0) {
     const bar = document.getElementById('photo-focus-bar');
     const caption = document.getElementById('photo-focus-caption');
     if (caption) {
-        caption.textContent = `${particle.mesh.userData.title || '圣诞回忆'} (${safeIdx + 1}/${total})`;
+        const sub = particle.mesh.userData.subtitle ? ` · ${particle.mesh.userData.subtitle}` : '';
+        caption.textContent = `${particle.mesh.userData.title || '圣诞回忆'}${sub} (${safeIdx + 1}/${total})`;
     }
     if (bar) bar.hidden = false;
     syncModeButtons();

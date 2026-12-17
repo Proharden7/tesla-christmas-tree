@@ -67,36 +67,64 @@ export const THEMES = {
     },
 };
 
+export const SHIJIU_GALLERY = [
+    { url: './images/shijiu/01_scarf_sit.jpg', title: '十九的圣诞红绿围巾', subtitle: 'Shijiu · Christmas Scarf' },
+    { url: './images/shijiu/02_happy_smile.jpg', title: '异瞳小天使十九', subtitle: 'Heterochromia Angel' },
+    { url: './images/shijiu/03_home_scarf.jpg', title: '圣诞夜等礼物中', subtitle: 'Waiting for Santa' },
+    { url: './images/shijiu/04_front_portrait.jpg', title: '今天也要开心呀', subtitle: 'Pure Joy Every Day' },
+    { url: './images/shijiu/05_cozy_lying.jpg', title: '冬日暖暖小边牧', subtitle: 'Cozy Winter Border Collie' },
+    { url: './images/shijiu/06_running_free.jpg', title: '圣诞夜一起兜风', subtitle: 'Midnight Tesla Drive' },
+    { url: './images/shijiu/07_side_profile.jpg', title: '星光下的侧颜杀', subtitle: 'Starlight Profile' },
+];
+
 export const DEFAULT_GIFTS = [
     {
         id: 'gift-1',
-        title: '圣诞夜的第一份惊喜',
-        message: '愿所有星光与好运都如约而至，愿你今夜快乐，不止今夜。',
+        title: '圣诞限定 · 十九来送祝福啦',
+        tag: 'SURPRISE GIFT #01 · 圣诞限定',
+        icon: '🧣',
+        image: 'images/shijiu/01_scarf_sit.jpg',
+        message: '汪！愿你圣诞快乐，平安顺遂，天天带我坐特斯拉兜风！',
     },
     {
         id: 'gift-2',
-        title: '给副驾的专属浪漫',
-        message: '车窗外是冬夜寒风，车内是为你点亮的整片星空与圣诞树。',
+        title: '十九的圣诞大餐兑换券',
+        tag: 'SURPRISE GIFT #02 · 萌宠彩蛋',
+        icon: '🍖',
+        image: 'images/shijiu/02_happy_smile.jpg',
+        message: '凭此券今晚加鸡腿 + 冻干管够，不许赖账哦！',
     },
     {
         id: 'gift-3',
-        title: 'Bug 清零祈福盒',
-        message: '愿新的一年代码一次编译通过，线上零告警，需求不改稿，薪资节节高！',
+        title: '程序员的浪漫 · 0 Bug 护身符',
+        tag: 'SURPRISE GIFT #03 · 程序员专属',
+        icon: '💻',
+        image: '',
+        message: '愿你来年生产永不宕机、代码一次通过、圣诞快乐！',
     },
     {
         id: 'gift-4',
-        title: '平安喜乐盲盒',
-        message: '把烦恼都散成宇宙星尘，把所有温柔与平安都留给身边最爱的人。',
+        title: '特斯拉车机彩蛋 · 满电出发',
+        tag: 'SURPRISE GIFT #04 · TESLA MODE',
+        icon: '🚗',
+        image: '',
+        message: '电量 100%，暖风已开，下一站去把所有好运都装进后备箱！',
     },
     {
         id: 'gift-5',
-        title: '冬日热红酒约定',
-        message: '下一站去哪里都可以，只要有音乐、暖气和身边的你。Merry Christmas!',
+        title: '隐藏款超级盲盒 · 圣诞许愿券',
+        tag: 'HIDDEN GIFT #05 · 隐藏款',
+        icon: '🎁',
+        image: '',
+        message: '恭喜拆出隐藏款！凭截图可兑换一个圣诞小心愿 ✨',
     },
     {
         id: 'gift-6',
-        title: '隐藏款：万事顺遂',
-        message: '你拆开了一颗圣诞彩蛋！2027 年所有的愿望都会像星轨一样发光。',
+        title: '异瞳小边牧的专属拥抱',
+        tag: 'SURPRISE GIFT #06 · 冬日治愈',
+        icon: '🐾',
+        image: 'images/shijiu/06_running_free.jpg',
+        message: '不管是黑金星空还是冰蓝星轨，有你在的冬天都很暖。',
     },
 ];
 

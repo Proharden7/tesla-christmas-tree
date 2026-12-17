@@ -92,31 +92,25 @@
         <button class="pill-btn pill-accent" id="close-photo-btn" type="button">关闭放大</button>
     </div>
 
-    <!-- 拆礼盒惊喜弹窗 -->
+    <!-- 拆礼盒惊喜弹窗（支持图文盲盒写真卡 + 节庆徽章卡片） -->
     <div id="gift-modal" class="modal-backdrop" hidden>
         <div class="modal-card gift-card" role="dialog" aria-modal="true" aria-labelledby="gift-modal-title">
             <button class="modal-close" data-close-modal="gift-modal" type="button" aria-label="关闭">×</button>
             <div id="gift-sparkles" aria-hidden="true"></div>
-            <div class="gift-icon-wrap" aria-hidden="true">
-                <svg viewBox="0 0 96 96" width="84" height="84">
-                    <defs>
-                        <linearGradient id="gBox" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stop-color="#dc2626"/>
-                            <stop offset="100%" stop-color="#991b1b"/>
-                        </linearGradient>
-                        <linearGradient id="gRib" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="#fef08a"/>
-                            <stop offset="100%" stop-color="#d4af37"/>
-                        </linearGradient>
-                    </defs>
-                    <rect x="16" y="38" width="64" height="44" rx="7" fill="url(#gBox)"/>
-                    <rect x="12" y="28" width="72" height="14" rx="5" fill="#ef4444"/>
-                    <rect x="42" y="28" width="12" height="54" fill="url(#gRib)"/>
-                    <rect x="16" y="53" width="64" height="10" fill="url(#gRib)"/>
-                    <path d="M48 28 C34 12, 20 18, 30 28 Z" fill="url(#gRib)"/>
-                    <path d="M48 28 C62 12, 76 18, 66 28 Z" fill="url(#gRib)"/>
-                </svg>
+
+            <!-- 图文盲盒写真区（有配图时显示） -->
+            <div id="gift-modal-photo-wrap" class="gift-photo-wrap" hidden>
+                <img id="gift-modal-photo" src="" alt="十九圣诞盲盒配图">
+                <span id="gift-modal-badge" class="gift-photo-badge">🧣</span>
             </div>
+
+            <!-- 纯徽章风格区（无配图时显示） -->
+            <div id="gift-modal-emblem-wrap" class="gift-emblem-wrap">
+                <div class="gift-emblem-ring">
+                    <span id="gift-modal-emblem-icon">🎁</span>
+                </div>
+            </div>
+
             <div id="gift-modal-tag" class="gift-tag">SURPRISE GIFT</div>
             <h2 id="gift-modal-title">圣诞惊喜</h2>
             <p id="gift-modal-message">愿所有温柔与星光都伴随你。</p>

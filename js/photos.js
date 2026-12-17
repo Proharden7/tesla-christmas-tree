@@ -1,14 +1,14 @@
 /**
- * V3 拍立得照片墙：预置 22 张紧密镶嵌在树冠表面的拍立得照片，散开时同步爆散成 3D 漂浮画廊。
+ * 拍立得照片墙：默认将 7 张主角「十九」萌宠实拍图循环挂满树身 22 张拍立得位，
+ * 支持 sRGB 精准色彩呈现、本地上传照片替换与清除恢复。
  */
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG, SHIJIU_GALLERY } from './config.js';
 import { mainGroup } from './scene.js';
 import { Particle, particleSystem } from './particle.js';
 import {
     createBundledPolaroidTexture,
     createPolaroidFromImage,
-    getBundledCardCount,
 } from './utils.js';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -18,9 +18,9 @@ const textureLoader = new THREE.TextureLoader();
 
 const BACKING_GEO = new THREE.BoxGeometry(1.36, 1.60, 0.05);
 const BACKING_MAT = new THREE.MeshStandardMaterial({
-    color: 0xddd6c7,
-    metalness: 0.08,
-    roughness: 0.78,
+    color: 0xc8c1b4,
+    metalness: 0.06,
+    roughness: 0.82,
 });
 
 let layoutQueued = false;
@@ -37,6 +37,10 @@ export function getPhotoMeshes() {
     return photoMeshGroup.children;
 }
 
+export function hasCustomPhotos() {
+    return photoMeshGroup.children.some((g) => !g.userData.isBundled);
+}
+
 export function getPhotoParticleByIndex(index) {
     const photos = particleSystem.filter((p) => p.type === 'PHOTO');
     if (!photos.length) return null;
@@ -47,22 +51,46 @@ export function getPhotoParticleByIndex(index) {
 export async function loadInitialPhotos() {
     const local = await readManifest();
     if (local.length) {
-        await Promise.all(local.map((name) => loadPhoto(`./images/${name}`, name)));
+        await Promise.all(local.map((name) => loadPhoto(`./images/${name}`, name, 'Local Photo')));
     }
 
     if (photoCount() === 0) {
-        const artTotal = getBundledCardCount();
-        const targetCount = CONFIG.photos.initialCount;
-        // 缓存 12 套纹理并在 22 张拍立得上复用，兼顾显存与高密度树冠效果
-        const cached = [];
-        for (let a = 0; a < artTotal; a++) {
-            cached.push(createBundledPolaroidTexture(a));
-        }
-        for (let i = 0; i < targetCount; i++) {
-            const item = cached[i % artTotal];
-            addPhotoToScene(item.texture, { title: item.title, isBundled: true });
-        }
+        await loadShijiuGallery();
     }
+}
+
+export async function loadShijiuGallery() {
+    const loadedItems = await Promise.all(
+        SHIJIU_GALLERY.map(async (item, idx) => {
+            try {
+                const img = await loadImageElement(item.url);
+                const texture = createPolaroidFromImage(img, item.title, item.subtitle);
+                return { texture, title: item.title, subtitle: item.subtitle };
+            } catch {
+                return createBundledPolaroidTexture(idx);
+            }
+        })
+    );
+
+    const targetCount = CONFIG.photos.initialCount;
+    for (let i = 0; i < targetCount; i++) {
+        const item = loadedItems[i % loadedItems.length];
+        addPhotoToScene(item.texture, {
+            title: item.title,
+            subtitle: item.subtitle,
+            isBundled: true,
+        });
+    }
+}
+
+function loadImageElement(url) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(`Failed to load ${url}`));
+        img.src = url;
+    });
 }
 
 async function readManifest() {
@@ -76,13 +104,13 @@ async function readManifest() {
     }
 }
 
-function loadPhoto(url, title = '圣诞回忆') {
+function loadPhoto(url, title = '圣诞回忆', subtitle = 'Merry Christmas') {
     return new Promise((resolve) => {
         textureLoader.load(
             url,
             (texture) => {
                 texture.colorSpace = THREE.SRGBColorSpace;
-                addPhotoToScene(texture, { title, isBundled: false });
+                addPhotoToScene(texture, { title, subtitle, isBundled: false });
                 resolve(true);
             },
             undefined,
@@ -100,7 +128,13 @@ export function addPhotoToScene(texture, meta = {}) {
     const height = 1.52;
 
     const backing = new THREE.Mesh(BACKING_GEO, BACKING_MAT);
-    const photoMat = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+    // toneMapped: false 保留 sRGB 真实色泽与十九雪白毛发层次，避免高曝光过亮或偏暗
+    const photoMat = new THREE.MeshBasicMaterial({
+        map: texture,
+        color: 0xc8c8c8,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+    });
     const photoPlane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), photoMat);
     photoPlane.position.z = 0.032;
 
@@ -110,6 +144,7 @@ export function addPhotoToScene(texture, meta = {}) {
     group.userData = {
         photoIndex: photoCount(),
         title: meta.title || '圣诞记忆',
+        subtitle: meta.subtitle || 'Merry Christmas',
         isBundled: Boolean(meta.isBundled),
     };
 
@@ -141,16 +176,14 @@ export function updatePhotoLayout() {
         const y = -h * 0.5 + stepY * i + stepY * 0.45;
         const normalizedH = THREE.MathUtils.clamp((y + fullH / 2) / fullH, 0, 1);
 
-        // 紧密贴合在树冠表面挂件之间（不再远离树身漂浮）
         const tierWave = 1.0 + 0.12 * Math.sin(normalizedH * Math.PI * 13.0);
-        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH * 0.94) * tierWave, 0.9) + 0.52;
+        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH * 0.94) * tierWave, 0.9) + 0.54;
         const angle = normalizedH * Math.PI * 2 * CONFIG.photos.loops + i * GOLDEN_ANGLE;
 
         p.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
         p.rotTree.set(-0.18, 0, ((i % 3) - 1) * 0.12);
         p.mesh.userData.photoIndex = i;
 
-        // 散开模式时向空间展开成饱满 3D 照片星云画廊
         const sAngle = (i / photos.length) * Math.PI * 2 + (i % 2) * 0.3;
         const sr = 9.5 + (i % 4) * 3.2;
         p.posScatter.set(
@@ -182,8 +215,8 @@ export function handleImageUpload(event, onUploaded) {
         const img = new Image();
         img.onload = () => {
             const label = file.name.replace(/\.[^.]+$/, '');
-            const tex = createPolaroidFromImage(img, label);
-            addPhotoToScene(tex, { title: label, isBundled: false });
+            const tex = createPolaroidFromImage(img, label, 'Uploaded Memory');
+            addPhotoToScene(tex, { title: label, subtitle: 'Uploaded Memory', isBundled: false });
             URL.revokeObjectURL(url);
             loaded += 1;
             if (loaded === slice.length && onUploaded) onUploaded(loaded);

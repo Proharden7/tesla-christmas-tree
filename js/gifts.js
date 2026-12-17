@@ -1,9 +1,9 @@
 /**
- * 3D 礼盒彩蛋存储管理（支持自定义标题与祝福语，localStorage 持久化）。
+ * 3D 礼盒彩蛋存储管理（v4 图文盲盒版，支持自定义标题与祝福语并保留配图与徽章）。
  */
 import { DEFAULT_GIFTS } from './config.js';
 
-const STORAGE_KEY = 'tesla-xmas-gifts-v1';
+const STORAGE_KEY = 'tesla_xmas_gifts_v4';
 
 export function loadGifts() {
     try {
@@ -12,10 +12,9 @@ export function loadGifts() {
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed) || !parsed.length) return cloneDefaults();
 
-        // 保留 3D 盒子固有颜色，同时合并用户自定义文案
         return DEFAULT_GIFTS.map((def, i) => ({
             ...def,
-            title: String(parsed[i]?.title || def.title).slice(0, 32),
+            title: String(parsed[i]?.title || def.title).slice(0, 36),
             message: String(parsed[i]?.message || def.message).slice(0, 140),
         }));
     } catch {

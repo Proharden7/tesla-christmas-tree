@@ -11,11 +11,13 @@ Thumbs.db
 # Node
 node_modules/
 
-# Personal photos — keep folder, ignore contents
+# Personal photos — keep folder & bundled Shijiu gallery, ignore ad-hoc user files
 images/*
 !images/.gitkeep
 !images/manifest.example.json
 !images/manifest.json
+!images/shijiu/
+!images/shijiu/*
 
 # Stage 2 Douyin promo video assets (large binaries, keep out of GitHub Pages repo)
 video-assets/

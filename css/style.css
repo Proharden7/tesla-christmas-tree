@@ -511,9 +511,68 @@ body[data-theme="ice"] .modal-card {
     cursor: pointer;
 }
 
-.gift-icon-wrap {
-    margin: 2px auto 8px;
+.gift-photo-wrap {
+    position: relative;
+    width: 210px;
+    height: 210px;
+    margin: 4px auto 16px;
+    padding: 5px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, rgba(255, 224, 140, 0.85), rgba(205, 148, 62, 0.55));
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 28px var(--accent-glow);
     animation: pop-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gift-photo-wrap[hidden] {
+    display: none;
+}
+
+.gift-photo-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 15px;
+    display: block;
+}
+
+.gift-photo-badge {
+    position: absolute;
+    right: -10px;
+    bottom: -10px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 224, 140, 0.95);
+    background: linear-gradient(145deg, rgba(255, 248, 232, 0.96), rgba(242, 224, 188, 0.96));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.gift-emblem-wrap {
+    margin: 4px auto 14px;
+    display: flex;
+    justify-content: center;
+    animation: pop-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gift-emblem-wrap[hidden] {
+    display: none;
+}
+
+.gift-emblem-ring {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    border: 2px solid var(--gold-border);
+    background: radial-gradient(circle at 35% 30%, rgba(255, 224, 140, 0.24), rgba(20, 24, 32, 0.82));
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 26px var(--accent-glow);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 44px;
 }
 
 @keyframes pop-in {

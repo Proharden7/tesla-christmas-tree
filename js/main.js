@@ -6,7 +6,7 @@ import { CONFIG, STATE, applyQuality, resolveInitialTheme } from './config.js';
 import { initScene, composer, controls, mainGroup, camera, renderer, clock, updateSceneTheme } from './scene.js';
 import { createTree, createDust, updateTreeVisuals, getGiftRaycastTarget } from './tree.js';
 import { createSnow, updateSnow } from './snow.js';
-import { initPhotos, loadInitialPhotos, getPhotoMeshes } from './photos.js';
+import { initPhotos, loadInitialPhotos, getPhotoMeshes, photoCount } from './photos.js';
 import { updateParticles, particleSystem } from './particle.js';
 import { loadGifts } from './gifts.js';
 import { damp } from './utils.js';
@@ -231,6 +231,7 @@ function exposeDemoHook() {
                 lightUp: STATE.lightUp,
                 uiHidden: STATE.uiHidden,
                 quality: CONFIG.activeQuality,
+                photoCount: photoCount(),
             };
         },
     };

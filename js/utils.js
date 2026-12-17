@@ -121,20 +121,21 @@ export function createBundledPolaroidTexture(index) {
     return { texture, title: spec.title, subtitle: spec.subtitle };
 }
 
-export function createPolaroidFromImage(img, caption = '专属圣诞回忆') {
+export function createPolaroidFromImage(img, caption = '专属圣诞回忆', subtitle = 'Merry Christmas') {
     const w = 512;
-    const h = 600;
+    const h = 608;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#ddd6c7';
+    // 柔暖奶油哑光相框，避免被高光 Bloom 过曝洗白文字与毛发细节
+    ctx.fillStyle = '#c8c1b4';
     ctx.fillRect(0, 0, w, h);
 
-    const pad = 28;
+    const pad = 26;
     const artW = w - pad * 2;
-    const artH = 446;
+    const artH = 448;
 
     const imgRatio = img.width / img.height;
     const boxRatio = artW / artH;
@@ -148,13 +149,23 @@ export function createPolaroidFromImage(img, caption = '专属圣诞回忆') {
     }
     ctx.drawImage(img, sx, sy, sw, sh, pad, pad, artW, artH);
 
-    ctx.fillStyle = '#1f1812';
-    ctx.font = '600 24px "PingFang SC", "Hiragino Sans GB", sans-serif';
+    // 照片内边缘细微阴影框，更有真实实体拍立得质感
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pad, pad, artW, artH);
+
+    ctx.fillStyle = '#1b1510';
+    ctx.font = '700 26px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(caption.slice(0, 16), w / 2, 535);
+    ctx.fillText(String(caption || '').slice(0, 16), w / 2, 526);
+
+    ctx.fillStyle = '#5a4d40';
+    ctx.font = '600 17px Georgia, "Times New Roman", serif';
+    ctx.fillText(String(subtitle || '').slice(0, 28), w / 2, 562);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
     return texture;
 }
 
