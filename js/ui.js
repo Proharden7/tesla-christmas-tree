@@ -31,25 +31,56 @@ export function initUI(initialGifts) {
 function applySavedWish() {
     const titleEl = document.getElementById('tree-title');
     const wishInput = document.getElementById('wish-input');
+    const wishModalInput = document.getElementById('wish-modal-input');
     let saved = 'Merry Christmas';
     try {
         saved = localStorage.getItem(WISH_STORAGE_KEY) || 'Merry Christmas';
     } catch {
         // ignore
     }
+
+    const commitWish = (raw) => {
+        const text = String(raw || '').trim() || 'Merry Christmas';
+        if (titleEl) titleEl.textContent = text;
+        if (wishInput && wishInput.value !== text) wishInput.value = text;
+        if (wishModalInput && wishModalInput.value !== text) wishModalInput.value = text;
+        try {
+            localStorage.setItem(WISH_STORAGE_KEY, text);
+        } catch {
+            // ignore
+        }
+    };
+
     if (titleEl) titleEl.textContent = saved;
     if (wishInput) {
         wishInput.value = saved;
-        wishInput.addEventListener('input', () => {
-            const text = wishInput.value.trim() || 'Merry Christmas';
-            if (titleEl) titleEl.textContent = text;
-            try {
-                localStorage.setItem(WISH_STORAGE_KEY, text);
-            } catch {
-                // ignore
+        wishInput.addEventListener('input', () => commitWish(wishInput.value));
+    }
+    if (wishModalInput) {
+        wishModalInput.value = saved;
+        wishModalInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                commitWish(wishModalInput.value);
+                closeModal('wish-modal');
+                showToast('祈福语已更新');
             }
         });
     }
+
+    document.getElementById('wish-mobile-btn')?.addEventListener('click', () => {
+        if (wishModalInput) {
+            wishModalInput.value = titleEl?.textContent || saved;
+        }
+        openModal('wish-modal');
+        setTimeout(() => wishModalInput?.focus(), 60);
+    });
+
+    document.getElementById('save-wish-btn')?.addEventListener('click', () => {
+        commitWish(wishModalInput?.value);
+        closeModal('wish-modal');
+        showToast('祈福语已更新');
+    });
 }
 
 function startCountdown() {
@@ -81,6 +112,17 @@ function startCountdown() {
 
 /* ---------- 底部控制栏与顶部按钮 ---------- */
 
+function setCameraBtnActive(active) {
+    const cameraBtn = document.getElementById('camera-btn');
+    if (!cameraBtn) return;
+    const full = cameraBtn.querySelector('.label-full');
+    const short = cameraBtn.querySelector('.label-short');
+    if (full) full.textContent = active ? '关闭摄像头手势' : '开启摄像头手势';
+    if (short) short.textContent = active ? '关闭手势' : '手势';
+    if (!full && !short) cameraBtn.textContent = active ? '关闭摄像头手势' : '开启摄像头手势';
+    cameraBtn.classList.toggle('is-active', active);
+}
+
 function bindBottomDock() {
     const themeSelect = document.getElementById('theme-select');
     if (themeSelect) {
@@ -90,12 +132,16 @@ function bindBottomDock() {
         });
     }
 
+    document.getElementById('mobile-theme-btn')?.addEventListener('click', () => {
+        setTheme(STATE.theme === 'gold' ? 'ice' : 'gold');
+    });
+
     const morphBtn = document.getElementById('morph-btn');
     morphBtn?.addEventListener('click', toggleMorph);
 
     const zoomBtn = document.getElementById('zoom-photo-btn');
     zoomBtn?.addEventListener('click', () => {
-        if (STATE.mode === 'FOCUS') {
+        if (STATE.photoLightboxOpen) {
             exitPhotoFocus();
         } else {
             zoomPhotoByIndex(0);
@@ -115,8 +161,7 @@ function bindBottomDock() {
     cameraBtn?.addEventListener('click', async () => {
         if (STATE.cameraActive) {
             stopGestures();
-            cameraBtn.textContent = '开启摄像头手势';
-            cameraBtn.classList.remove('is-active');
+            setCameraBtnActive(false);
             showToast('已关闭摄像头手势');
             return;
         }
@@ -125,10 +170,7 @@ function bindBottomDock() {
 
     document.getElementById('webcam-close-btn')?.addEventListener('click', () => {
         stopGestures();
-        if (cameraBtn) {
-            cameraBtn.textContent = '开启摄像头手势';
-            cameraBtn.classList.remove('is-active');
-        }
+        setCameraBtnActive(false);
     });
 
     document.getElementById('file-input')?.addEventListener('change', (e) => {
@@ -145,7 +187,7 @@ function bindBottomDock() {
             return;
         }
         const hadCustom = hasCustomPhotos();
-        if (STATE.mode === 'FOCUS') exitPhotoFocus();
+        if (STATE.photoLightboxOpen) exitPhotoFocus();
         clearAllPhotos();
         if (hadCustom) {
             await loadShijiuGallery();
@@ -207,6 +249,12 @@ function bindModals() {
 
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
         backdrop.addEventListener('click', (e) => {
+            if (backdrop.id === 'photo-lightbox') {
+                if (e.target === backdrop || e.target.classList.contains('polaroid-stage')) {
+                    exitPhotoFocus();
+                }
+                return;
+            }
             if (e.target === backdrop) {
                 closeModal(backdrop.id);
             }
@@ -239,21 +287,27 @@ function bindModals() {
     // 手势引导里的一键启动摄像头
     document.getElementById('start-camera-confirm-btn')?.addEventListener('click', async () => {
         closeModal('gesture-modal');
-        const cameraBtn = document.getElementById('camera-btn');
         const statusEl = document.getElementById('status-info');
         const ok = await startGestures({
             onStatus: (msg) => {
                 if (statusEl) statusEl.textContent = msg;
             },
             onToast: showToast,
+            onPinchPhoto: () => {
+                const total = photoCount();
+                if (total > 0) zoomPhotoByIndex(Math.floor(Math.random() * total));
+            },
+            onModeGesture: (mode) => {
+                if (STATE.photoLightboxOpen) exitPhotoFocus();
+                STATE.mode = mode;
+                STATE.focusTarget = null;
+                syncModeButtons();
+            },
         });
-        if (ok && cameraBtn) {
-            cameraBtn.textContent = '关闭摄像头手势';
-            cameraBtn.classList.add('is-active');
-        }
+        if (ok) setCameraBtnActive(true);
     });
 
-    // 放大照片底部浮层按钮
+    // 拍立得高清放大灯箱控制与移动端左右滑动切图
     document.getElementById('prev-photo-btn')?.addEventListener('click', () => {
         zoomPhotoByIndex(STATE.focusIndex - 1);
     });
@@ -261,6 +315,28 @@ function bindModals() {
         zoomPhotoByIndex(STATE.focusIndex + 1);
     });
     document.getElementById('close-photo-btn')?.addEventListener('click', exitPhotoFocus);
+
+    const polaroidCard = document.getElementById('polaroid-card');
+    if (polaroidCard) {
+        let touchStartX = 0;
+        let touchStartY = 0;
+        polaroidCard.addEventListener('touchstart', (e) => {
+            const t = e.touches[0];
+            if (!t) return;
+            touchStartX = t.clientX;
+            touchStartY = t.clientY;
+        }, { passive: true });
+        polaroidCard.addEventListener('touchend', (e) => {
+            if (!STATE.photoLightboxOpen) return;
+            const t = e.changedTouches[0];
+            if (!t) return;
+            const dx = t.clientX - touchStartX;
+            const dy = t.clientY - touchStartY;
+            if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                zoomPhotoByIndex(dx < 0 ? STATE.focusIndex + 1 : STATE.focusIndex - 1);
+            }
+        }, { passive: true });
+    }
 }
 
 function renderGiftEditor() {
@@ -341,29 +417,62 @@ export function zoomPhotoByIndex(index = 0) {
     const particle = getPhotoParticleByIndex(safeIdx);
     if (!particle) return false;
 
-    STATE.mode = 'FOCUS';
+    const wasOpen = STATE.photoLightboxOpen;
+    STATE.photoLightboxOpen = true;
     STATE.focusTarget = particle.mesh;
     STATE.focusIndex = safeIdx;
 
-    const bar = document.getElementById('photo-focus-bar');
+    const lightbox = document.getElementById('photo-lightbox');
+    const card = document.getElementById('polaroid-card');
+    const imgEl = document.getElementById('polaroid-lightbox-img');
+    const titleEl = document.getElementById('polaroid-lightbox-title');
+    const subEl = document.getElementById('polaroid-lightbox-subtitle');
     const caption = document.getElementById('photo-focus-caption');
-    if (caption) {
-        const sub = particle.mesh.userData.subtitle ? ` · ${particle.mesh.userData.subtitle}` : '';
-        caption.textContent = `${particle.mesh.userData.title || '圣诞回忆'}${sub} (${safeIdx + 1}/${total})`;
+
+    let imgSrc = particle.mesh.userData.rawUrl || '';
+    if (!imgSrc) {
+        const texImg = particle.mesh.children[1]?.material?.map?.image;
+        if (texImg instanceof HTMLCanvasElement) imgSrc = texImg.toDataURL('image/jpeg', 0.92);
+        else if (texImg?.src) imgSrc = texImg.src;
     }
-    if (bar) bar.hidden = false;
+
+    if (imgEl && imgSrc) {
+        imgEl.src = imgSrc;
+        imgEl.alt = particle.mesh.userData.title || '十九高清拍立得照片';
+    }
+    if (titleEl) titleEl.textContent = particle.mesh.userData.title || '圣诞回忆';
+    if (subEl) subEl.textContent = particle.mesh.userData.subtitle || 'Merry Christmas';
+    if (caption) caption.textContent = `${safeIdx + 1} / ${total}`;
+
+    if (lightbox) {
+        lightbox.hidden = false;
+        if (!wasOpen) {
+            lightbox.classList.remove('is-open');
+            void lightbox.offsetWidth;
+            lightbox.classList.add('is-open');
+        } else if (card) {
+            card.classList.remove('is-switching');
+            void card.offsetWidth;
+            card.classList.add('is-switching');
+        }
+    }
+
     syncModeButtons();
     return true;
 }
 
 export function exitPhotoFocus() {
+    STATE.photoLightboxOpen = false;
+    STATE.focusTarget = null;
+    STATE.focusIndex = -1;
     if (STATE.mode === 'FOCUS') {
         STATE.mode = 'TREE';
-        STATE.focusTarget = null;
-        STATE.focusIndex = -1;
     }
-    const bar = document.getElementById('photo-focus-bar');
-    if (bar) bar.hidden = true;
+    const lightbox = document.getElementById('photo-lightbox');
+    if (lightbox) {
+        lightbox.classList.remove('is-open');
+        lightbox.hidden = true;
+    }
     syncModeButtons();
 }
 
@@ -373,6 +482,10 @@ export function openModal(id) {
 }
 
 export function closeModal(id) {
+    if (id === 'photo-lightbox') {
+        exitPhotoFocus();
+        return;
+    }
     const el = document.getElementById(id);
     if (el) el.hidden = true;
 }
@@ -380,6 +493,7 @@ export function closeModal(id) {
 export function closeAllModals() {
     document.querySelectorAll('.modal-backdrop').forEach((el) => {
         el.hidden = true;
+        el.classList.remove('is-open');
     });
     exitPhotoFocus();
 }
@@ -400,10 +514,12 @@ function syncThemeUI(themeId) {
     document.body.style.background = THEMES[themeId].bodyBg;
     const sel = document.getElementById('theme-select');
     if (sel) sel.value = themeId;
+    const mobileThemeBtn = document.getElementById('mobile-theme-btn');
+    if (mobileThemeBtn) mobileThemeBtn.textContent = THEMES[themeId].label;
 }
 
 export function toggleMorph() {
-    if (STATE.mode === 'FOCUS') {
+    if (STATE.photoLightboxOpen) {
         exitPhotoFocus();
         STATE.mode = 'SCATTER';
     } else {
@@ -420,7 +536,7 @@ export function syncModeButtons() {
     }
     const zoomBtn = document.getElementById('zoom-photo-btn');
     if (zoomBtn) {
-        zoomBtn.textContent = STATE.mode === 'FOCUS' ? '退出放大' : '放大照片';
+        zoomBtn.textContent = STATE.photoLightboxOpen ? '关闭放大' : '放大照片';
     }
 }
 
@@ -451,6 +567,18 @@ function onKeyDown(e) {
     if (e.key === 'Escape') {
         closeAllModals();
         return;
+    }
+    if (STATE.photoLightboxOpen) {
+        if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            zoomPhotoByIndex(STATE.focusIndex - 1);
+            return;
+        }
+        if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            zoomPhotoByIndex(STATE.focusIndex + 1);
+            return;
+        }
     }
     if (e.code === 'Space') {
         e.preventDefault();

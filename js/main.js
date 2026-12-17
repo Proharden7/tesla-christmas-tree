@@ -7,7 +7,7 @@ import { initScene, composer, controls, mainGroup, camera, renderer, clock, upda
 import { createTree, createDust, updateTreeVisuals, getGiftRaycastTarget } from './tree.js';
 import { createSnow, updateSnow } from './snow.js';
 import { initPhotos, loadInitialPhotos, getPhotoMeshes, photoCount } from './photos.js';
-import { updateParticles, particleSystem } from './particle.js';
+import { updateParticles, getGiftParticles, markGiftHoverDirty } from './particle.js';
 import { loadGifts } from './gifts.js';
 import { damp } from './utils.js';
 import {
@@ -59,12 +59,20 @@ function bindCanvasInteractions() {
     });
 
     dom.addEventListener('pointermove', (e) => {
-        if (STATE.uiHidden && document.querySelector('.modal-backdrop:not([hidden])')) return;
+        if (e.pointerType === 'touch') return;
+        if (document.querySelector('.modal-backdrop:not([hidden])')) return;
         const hit = raycastInteractive(e.clientX, e.clientY);
-        const giftParticles = particleSystem.filter((p) => p.type === 'GIFT');
-        giftParticles.forEach((p, idx) => {
-            p.mesh.userData.hovered = hit?.type === 'gift' && hit.instanceId === idx;
-        });
+        const giftParticles = getGiftParticles();
+        let hoverChanged = false;
+        for (let i = 0; i < giftParticles.length; i++) {
+            const p = giftParticles[i];
+            const nextHovered = hit?.type === 'gift' && hit.instanceId === i;
+            if (Boolean(p.mesh.userData.hovered) !== nextHovered) {
+                p.mesh.userData.hovered = nextHovered;
+                hoverChanged = true;
+            }
+        }
+        if (hoverChanged) markGiftHoverDirty();
         dom.style.cursor = hit ? 'pointer' : 'grab';
     });
 
@@ -127,6 +135,8 @@ function renderFrame(dt) {
     // 树形 ↔ 星云形变平滑插值
     const targetMorph = STATE.mode === 'TREE' ? 0 : 1;
     STATE.morph = THREE.MathUtils.lerp(STATE.morph, targetMorph, damp(2.8, dt));
+    if (targetMorph === 0 && STATE.morph < 0.0008) STATE.morph = 0;
+    else if (targetMorph === 1 && STATE.morph > 0.9992) STATE.morph = 1;
 
     // 开场点亮动画推进
     if (introAnim) {
@@ -138,7 +148,6 @@ function renderFrame(dt) {
     }
 
     updateRotation(dt);
-    mainGroup.updateMatrixWorld(true);
 
     updateParticles(dt, STATE.mode, STATE.focusTarget, STATE.lightUp);
     updateTreeVisuals(dt);
@@ -156,7 +165,11 @@ function updateRotation(dt) {
         STATE.rotation.x += (targetX - STATE.rotation.x) * 3.0 * dt;
     } else if (!STATE.userControllingCamera) {
         const baseSpeed = STATE.rotationSpeed;
-        const spin = STATE.mode === 'TREE' ? baseSpeed : STATE.mode === 'FOCUS' ? baseSpeed * 0.2 : baseSpeed * 0.45;
+        const spin = STATE.photoLightboxOpen
+            ? baseSpeed * 0.25
+            : STATE.mode === 'TREE'
+                ? baseSpeed
+                : baseSpeed * 0.45;
         STATE.rotation.y += spin * dt;
         if (STATE.mode === 'TREE') {
             STATE.rotation.x += (0 - STATE.rotation.x) * 2.5 * dt;
@@ -230,6 +243,8 @@ function exposeDemoHook() {
                 morph: STATE.morph,
                 lightUp: STATE.lightUp,
                 uiHidden: STATE.uiHidden,
+                photoLightboxOpen: STATE.photoLightboxOpen,
+                focusIndex: STATE.focusIndex,
                 quality: CONFIG.activeQuality,
                 photoCount: photoCount(),
             };

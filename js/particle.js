@@ -1,25 +1,71 @@
 /**
- * V3 统一双态状态机：
+ * V3.3 统一双态状态机（零每帧 GC + 稳态 InstancedMesh 跳过重算）：
  * 所有物理 3D 对象（松针、金属挂球、礼盒+丝带、拍立得照片、星点灯珠）统一由
  * treePos/treeRot/baseScale ↔ scatterPos/spinSpeed 状态机驱动平滑飞散与聚合。
+ * 在 TREE 稳态下跳过静态实例矩阵重算与 GPU 缓冲重传，仅旋转父容器并维持星灯闪烁。
  */
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { camera, mainGroup, clock } from './scene.js';
+import { CONFIG, STATE } from './config.js';
+import { camera, clock } from './scene.js';
 import { damp } from './utils.js';
 
 const _tmpScale = new THREE.Vector3();
-const _tmpTarget = new THREE.Vector3();
-const _invMatrix = new THREE.Matrix4();
-const _focusWorld = new THREE.Vector3();
-const _euler = new THREE.Euler();
 
 export const particleSystem = [];
 export const instancedMeshes = [];
 
+let cachedGiftParticles = [];
+let cachedPhotoParticles = [];
+let cachedCount = -1;
+
+let treeMatricesSettled = false;
+let giftHoverDirty = false;
+let fairyInstancedMesh = null;
+let giftBodyInstanced = null;
+let giftRibbonInstanced = null;
+
 export function registerInstancedMesh(mesh) {
     instancedMeshes.push(mesh);
     return mesh;
+}
+
+export function invalidateTreeSettlement() {
+    treeMatricesSettled = false;
+}
+
+export function markGiftHoverDirty() {
+    giftHoverDirty = true;
+}
+
+function ensureParticleCaches() {
+    if (cachedCount === particleSystem.length) return;
+    cachedCount = particleSystem.length;
+    cachedGiftParticles = [];
+    cachedPhotoParticles = [];
+    for (let i = 0; i < particleSystem.length; i++) {
+        const p = particleSystem[i];
+        if (p.type === 'GIFT') {
+            cachedGiftParticles.push(p);
+            if (!giftBodyInstanced && p.instances.length >= 2) {
+                giftBodyInstanced = p.instances[0].mesh;
+                giftRibbonInstanced = p.instances[1].mesh;
+            }
+        } else if (p.type === 'PHOTO') {
+            cachedPhotoParticles.push(p);
+        } else if (p.type === 'FAIRY' && !fairyInstancedMesh && p.instances.length) {
+            fairyInstancedMesh = p.instances[0].mesh;
+        }
+    }
+}
+
+export function getGiftParticles() {
+    ensureParticleCaches();
+    return cachedGiftParticles;
+}
+
+export function getPhotoParticles() {
+    ensureParticleCaches();
+    return cachedPhotoParticles;
 }
 
 export class Particle {
@@ -66,26 +112,16 @@ export class Particle {
         );
     }
 
-    update(dt, mode, focusTargetMesh, lightUp = 1) {
-        const isFocused = mode === 'FOCUS' && this.mesh === focusTargetMesh;
+    update(dt, mode, lightUp = 1) {
+        const target = mode === 'SCATTER' ? this.posScatter : this.posTree;
+        const moveK = this.type === 'PHOTO' || this.type === 'GIFT' ? 2.8 : 2.4;
+        const prevX = this.mesh.position.x;
+        const prevY = this.mesh.position.y;
+        const prevZ = this.mesh.position.z;
 
-        let target;
-        if (isFocused) {
-            const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-            const focusDist = aspect < 1.0 ? -21.0 : -17.5;
-            _focusWorld.set(0, 0.75, focusDist).applyMatrix4(camera.matrixWorld);
-            _invMatrix.copy(mainGroup.matrixWorld).invert();
-            target = _tmpTarget.copy(_focusWorld).applyMatrix4(_invMatrix);
-        } else if (mode === 'SCATTER' || mode === 'FOCUS') {
-            target = this.posScatter;
-        } else {
-            target = this.posTree;
-        }
-
-        const moveK = isFocused ? 5.8 : this.type === 'PHOTO' || this.type === 'GIFT' ? 2.8 : 2.4;
         this.mesh.position.lerp(target, damp(moveK, dt));
 
-        if (mode === 'SCATTER' || (mode === 'FOCUS' && !isFocused)) {
+        if (mode === 'SCATTER') {
             if (this.type === 'PHOTO') {
                 this.mesh.lookAt(camera.position);
             } else {
@@ -93,7 +129,7 @@ export class Particle {
                 this.mesh.rotation.y += this.spinSpeed.y * dt;
                 this.mesh.rotation.z += this.spinSpeed.z * dt;
             }
-        } else if (mode === 'TREE') {
+        } else {
             if (this.type === 'PHOTO') {
                 // 紧密贴合树冠表面朝外
                 this.mesh.lookAt(0, this.mesh.position.y, 0);
@@ -113,22 +149,49 @@ export class Particle {
             }
         }
 
-        if (isFocused) {
-            this.mesh.lookAt(camera.position);
-        }
-
-        const scaleGoal = this.targetScale(mode, isFocused, lightUp);
+        const scaleGoal = this.targetScale(mode, lightUp);
+        const prevScale = this.mesh.scale.x;
         this.mesh.scale.lerp(_tmpScale.setScalar(scaleGoal), damp(5.2, dt));
 
         if (this.instances.length) {
             this.mesh.updateMatrix();
-            for (const ref of this.instances) {
+            for (let i = 0; i < this.instances.length; i++) {
+                const ref = this.instances[i];
+                ref.mesh.setMatrixAt(ref.index, this.mesh.matrix);
+            }
+        }
+
+        // 返回该静态粒子是否仍在明显收敛中
+        return (
+            Math.abs(this.mesh.position.x - prevX) +
+            Math.abs(this.mesh.position.y - prevY) +
+            Math.abs(this.mesh.position.z - prevZ) +
+            Math.abs(this.mesh.scale.x - prevScale)
+        );
+    }
+
+    snapToTree() {
+        this.mesh.position.copy(this.posTree);
+        if (this.type === 'PHOTO') {
+            this.mesh.lookAt(0, this.mesh.position.y, 0);
+            this.mesh.rotateY(Math.PI);
+            this.mesh.rotateX(this.rotTree.x);
+            this.mesh.rotateZ(this.rotTree.z);
+        } else {
+            this.mesh.rotation.copy(this.rotTree);
+        }
+        const s = this.isDust ? 0.0001 : this.baseScale;
+        this.mesh.scale.setScalar(s);
+        if (this.instances.length) {
+            this.mesh.updateMatrix();
+            for (let i = 0; i < this.instances.length; i++) {
+                const ref = this.instances[i];
                 ref.mesh.setMatrixAt(ref.index, this.mesh.matrix);
             }
         }
     }
 
-    targetScale(mode, isFocused, lightUp) {
+    targetScale(mode, lightUp) {
         if (lightUp < 0.05 && this.type !== 'PHOTO') return 0.0001;
 
         const hNorm = THREE.MathUtils.clamp((this.posTree.y + CONFIG.particles.treeHeight * 0.5) / CONFIG.particles.treeHeight, 0, 1);
@@ -143,29 +206,80 @@ export class Particle {
             return this.baseScale * twinkle * reveal;
         }
         if (this.type === 'PHOTO') {
-            if (mode === 'FOCUS') return isFocused ? 3.25 : this.baseScale * 0.65;
             if (mode === 'SCATTER') return this.baseScale * 1.65;
             return this.baseScale * reveal;
         }
-        if (this.type === 'NEEDLE' && (mode === 'SCATTER' || mode === 'FOCUS')) {
+        if (this.type === 'NEEDLE' && mode === 'SCATTER') {
             return this.baseScale * 0.45;
         }
         if (this.type === 'GIFT') {
             const hoverMul = this.mesh.userData.hovered ? 1.15 : 1.0;
             if (mode === 'SCATTER') return this.baseScale * 1.12 * hoverMul;
-            if (mode === 'FOCUS') return this.baseScale * 0.7;
             return this.baseScale * hoverMul * reveal;
         }
-        if (mode === 'FOCUS') return this.baseScale * 0.72;
         return this.baseScale * reveal;
     }
 }
 
-export function updateParticles(dt, mode, focusTarget, lightUp) {
-    for (const p of particleSystem) {
-        p.update(dt, mode, focusTarget, lightUp);
+export function updateParticles(dt, mode, _focusTarget, lightUp) {
+    ensureParticleCaches();
+
+    const isTreeSettling = mode === 'TREE' && STATE.morph < 0.002 && lightUp >= 0.999;
+
+    if (!isTreeSettling) {
+        treeMatricesSettled = false;
+        giftHoverDirty = false;
+        for (let i = 0; i < particleSystem.length; i++) {
+            particleSystem[i].update(dt, mode, lightUp);
+        }
+        for (let i = 0; i < instancedMeshes.length; i++) {
+            instancedMeshes[i].instanceMatrix.needsUpdate = true;
+        }
+        return;
     }
-    for (const m of instancedMeshes) {
-        m.instanceMatrix.needsUpdate = true;
+
+    // TREE 稳态快速路径：仅刷新星灯闪烁与发生悬停变化的礼盒，静态树体 ~1200+ 实例零矩阵重算
+    if (treeMatricesSettled) {
+        for (let i = 0; i < particleSystem.length; i++) {
+            const p = particleSystem[i];
+            if (p.type === 'FAIRY') {
+                p.update(dt, mode, lightUp);
+            } else if (giftHoverDirty && p.type === 'GIFT') {
+                p.update(dt, mode, lightUp);
+            }
+        }
+        if (fairyInstancedMesh) {
+            fairyInstancedMesh.instanceMatrix.needsUpdate = true;
+        }
+        if (giftHoverDirty) {
+            if (giftBodyInstanced) giftBodyInstanced.instanceMatrix.needsUpdate = true;
+            if (giftRibbonInstanced) giftRibbonInstanced.instanceMatrix.needsUpdate = true;
+            giftHoverDirty = false;
+        }
+        return;
+    }
+
+    // 收敛过渡尾声：检查静态粒子是否已到位
+    let maxDelta = 0;
+    for (let i = 0; i < particleSystem.length; i++) {
+        const p = particleSystem[i];
+        const delta = p.update(dt, mode, lightUp);
+        if (p.type !== 'FAIRY' && delta > maxDelta) {
+            maxDelta = delta;
+        }
+    }
+
+    if (maxDelta < 0.003) {
+        for (let i = 0; i < particleSystem.length; i++) {
+            const p = particleSystem[i];
+            if (p.type !== 'FAIRY') {
+                p.snapToTree();
+            }
+        }
+        treeMatricesSettled = true;
+    }
+
+    for (let i = 0; i < instancedMeshes.length; i++) {
+        instancedMeshes[i].instanceMatrix.needsUpdate = true;
     }
 }

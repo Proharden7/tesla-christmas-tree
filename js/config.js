@@ -141,33 +141,33 @@ export const CONFIG = {
             farStarCount: 750,
             snowCount: 560,
             risingMoteCount: 320,
-            pixelRatio: 2,
-        },
-        medium: {
-            ornamentCount: 380,
-            needleCount: 340,
-            accentCount: 85,
-            baseGiftCount: 22,
-            canopyGiftCount: 32,
-            fairyLightCount: 520,
-            dustCount: 550,
-            farStarCount: 480,
-            snowCount: 380,
-            risingMoteCount: 210,
             pixelRatio: 1.5,
         },
+        medium: {
+            ornamentCount: 420,
+            needleCount: 380,
+            accentCount: 96,
+            baseGiftCount: 28,
+            canopyGiftCount: 44,
+            fairyLightCount: 600,
+            dustCount: 580,
+            farStarCount: 520,
+            snowCount: 380,
+            risingMoteCount: 220,
+            pixelRatio: 1.35,
+        },
         low: {
-            ornamentCount: 240,
-            needleCount: 220,
-            accentCount: 60,
-            baseGiftCount: 16,
-            canopyGiftCount: 24,
-            fairyLightCount: 340,
-            dustCount: 350,
-            farStarCount: 280,
-            snowCount: 220,
-            risingMoteCount: 130,
-            pixelRatio: 1.15,
+            ornamentCount: 360,
+            needleCount: 320,
+            accentCount: 84,
+            baseGiftCount: 28,
+            canopyGiftCount: 44,
+            fairyLightCount: 500,
+            dustCount: 420,
+            farStarCount: 450,
+            snowCount: 340,
+            risingMoteCount: 190,
+            pixelRatio: 1.25,
         },
     },
 
@@ -208,6 +208,7 @@ export const STATE = {
     lightUp: 1,                 // 0..1
     focusTarget: null,
     focusIndex: -1,
+    photoLightboxOpen: false,
     hand: { detected: false, x: 0, y: 0 },
     rotation: { x: 0, y: 0 },
     rotationSpeed: 0.22,
@@ -239,14 +240,17 @@ export function applyQuality() {
     return tier;
 }
 
+export function isMobileDevice() {
+    return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768);
+}
+
 function detectTier() {
-    const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
+    const isMobile = isMobileDevice();
     const cores = navigator.hardwareConcurrency || 4;
-    const narrow = Math.min(window.innerWidth, window.innerHeight) < 520;
     const ua = navigator.userAgent || '';
     const isIntelMacOrTeslaAtom = /Intel|Atom/i.test(ua);
 
-    if ((isTouch && (narrow || cores <= 4)) || cores <= 2) return 'low';
-    if (isTouch || cores <= 4 || isIntelMacOrTeslaAtom) return 'medium';
+    if (isMobile || cores <= 2) return 'low';
+    if (cores <= 4 || isIntelMacOrTeslaAtom) return 'medium';
     return 'high';
 }

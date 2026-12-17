@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { CONFIG, SHIJIU_GALLERY } from './config.js';
-import { mainGroup } from './scene.js';
-import { Particle, particleSystem } from './particle.js';
+import { mainGroup, getMaxAnisotropy } from './scene.js';
+import { Particle, particleSystem, getPhotoParticles, invalidateTreeSettlement } from './particle.js';
 import {
     createBundledPolaroidTexture,
     createPolaroidFromImage,
@@ -15,8 +15,9 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 const photoMeshGroup = new THREE.Group();
 const textureLoader = new THREE.TextureLoader();
+const uploadedObjectUrls = [];
 
-const BACKING_GEO = new THREE.BoxGeometry(1.36, 1.60, 0.05);
+const BACKING_GEO = new THREE.BoxGeometry(1.36, 1.62, 0.05);
 const BACKING_MAT = new THREE.MeshStandardMaterial({
     color: 0xc8c1b4,
     metalness: 0.06,
@@ -42,7 +43,7 @@ export function hasCustomPhotos() {
 }
 
 export function getPhotoParticleByIndex(index) {
-    const photos = particleSystem.filter((p) => p.type === 'PHOTO');
+    const photos = getPhotoParticles();
     if (!photos.length) return null;
     const safeIdx = ((index % photos.length) + photos.length) % photos.length;
     return photos[safeIdx];
@@ -60,14 +61,16 @@ export async function loadInitialPhotos() {
 }
 
 export async function loadShijiuGallery() {
+    const maxAniso = getMaxAnisotropy();
     const loadedItems = await Promise.all(
         SHIJIU_GALLERY.map(async (item, idx) => {
             try {
                 const img = await loadImageElement(item.url);
-                const texture = createPolaroidFromImage(img, item.title, item.subtitle);
-                return { texture, title: item.title, subtitle: item.subtitle };
+                const texture = createPolaroidFromImage(img, item.title, item.subtitle, maxAniso);
+                return { texture, url: item.url, title: item.title, subtitle: item.subtitle };
             } catch {
-                return createBundledPolaroidTexture(idx);
+                const fallback = createBundledPolaroidTexture(idx, maxAniso);
+                return { ...fallback, url: item.url };
             }
         })
     );
@@ -76,6 +79,7 @@ export async function loadShijiuGallery() {
     for (let i = 0; i < targetCount; i++) {
         const item = loadedItems[i % loadedItems.length];
         addPhotoToScene(item.texture, {
+            rawUrl: item.url,
             title: item.title,
             subtitle: item.subtitle,
             isBundled: true,
@@ -105,12 +109,17 @@ async function readManifest() {
 }
 
 function loadPhoto(url, title = '圣诞回忆', subtitle = 'Merry Christmas') {
+    const maxAniso = getMaxAnisotropy();
     return new Promise((resolve) => {
         textureLoader.load(
             url,
             (texture) => {
                 texture.colorSpace = THREE.SRGBColorSpace;
-                addPhotoToScene(texture, { title, subtitle, isBundled: false });
+                texture.generateMipmaps = true;
+                texture.minFilter = THREE.LinearMipmapLinearFilter;
+                texture.magFilter = THREE.LinearFilter;
+                texture.anisotropy = Math.min(8, maxAniso);
+                addPhotoToScene(texture, { rawUrl: url, title, subtitle, isBundled: false });
                 resolve(true);
             },
             undefined,
@@ -125,7 +134,7 @@ export function addPhotoToScene(texture, meta = {}) {
     }
 
     const width = 1.28;
-    const height = 1.52;
+    const height = 1.54;
 
     const backing = new THREE.Mesh(BACKING_GEO, BACKING_MAT);
     // toneMapped: false 保留 sRGB 真实色泽与十九雪白毛发层次，避免高曝光过亮或偏暗
@@ -143,6 +152,7 @@ export function addPhotoToScene(texture, meta = {}) {
     group.scale.setScalar(0.84);
     group.userData = {
         photoIndex: photoCount(),
+        rawUrl: meta.rawUrl || '',
         title: meta.title || '圣诞记忆',
         subtitle: meta.subtitle || 'Merry Christmas',
         isBundled: Boolean(meta.isBundled),
@@ -150,6 +160,7 @@ export function addPhotoToScene(texture, meta = {}) {
 
     photoMeshGroup.add(group);
     particleSystem.push(new Particle(group, 'PHOTO'));
+    invalidateTreeSettlement();
 
     queueLayout();
     return true;
@@ -165,7 +176,7 @@ function queueLayout() {
 }
 
 export function updatePhotoLayout() {
-    const photos = particleSystem.filter((p) => p.type === 'PHOTO');
+    const photos = getPhotoParticles();
     if (!photos.length) return;
 
     const fullH = CONFIG.particles.treeHeight;
@@ -192,6 +203,7 @@ export function updatePhotoLayout() {
             Math.sin(sAngle) * sr * 0.82 + 1.5
         );
     });
+    invalidateTreeSettlement();
 }
 
 export function handleImageUpload(event, onUploaded) {
@@ -209,15 +221,16 @@ export function handleImageUpload(event, onUploaded) {
     if (room <= 0) return 0;
 
     let loaded = 0;
+    const maxAniso = getMaxAnisotropy();
     const slice = files.slice(0, room);
     slice.forEach((file) => {
         const url = URL.createObjectURL(file);
+        uploadedObjectUrls.push(url);
         const img = new Image();
         img.onload = () => {
             const label = file.name.replace(/\.[^.]+$/, '');
-            const tex = createPolaroidFromImage(img, label, 'Uploaded Memory');
-            addPhotoToScene(tex, { title: label, subtitle: 'Uploaded Memory', isBundled: false });
-            URL.revokeObjectURL(url);
+            const tex = createPolaroidFromImage(img, label, 'Uploaded Memory', maxAniso);
+            addPhotoToScene(tex, { rawUrl: url, title: label, subtitle: 'Uploaded Memory', isBundled: false });
             loaded += 1;
             if (loaded === slice.length && onUploaded) onUploaded(loaded);
         };
@@ -233,6 +246,9 @@ export function handleImageUpload(event, onUploaded) {
 }
 
 export function clearAllPhotos() {
+    while (uploadedObjectUrls.length > 0) {
+        URL.revokeObjectURL(uploadedObjectUrls.pop());
+    }
     const disposedTex = new Set();
     while (photoMeshGroup.children.length > 0) {
         const group = photoMeshGroup.children[0];
@@ -251,4 +267,5 @@ export function clearAllPhotos() {
             particleSystem.splice(i, 1);
         }
     }
+    invalidateTreeSettlement();
 }

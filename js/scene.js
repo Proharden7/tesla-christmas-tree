@@ -11,7 +11,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-import { CONFIG, STATE, THEMES } from './config.js';
+import { CONFIG, STATE, THEMES, isMobileDevice } from './config.js';
 
 export let scene;
 export let camera;
@@ -31,7 +31,26 @@ let rimLight = null;
 
 const _bgGold = new THREE.Color(THEMES.gold.bg);
 const _bgIce = new THREE.Color(THEMES.ice.bg);
+const _goldUpper = new THREE.Color(0xffad58);
+const _iceUpper = new THREE.Color(0xc4b8ff);
+const _goldLower = new THREE.Color(0xff9642);
+const _iceLower = new THREE.Color(0xa6d2ff);
+const _goldKey = new THREE.Color(0xfff3de);
+const _iceKey = new THREE.Color(0xf0f6ff);
 const _tmpColor = new THREE.Color();
+let lastAppliedSceneMix = -1;
+
+export function getMaxAnisotropy() {
+    return renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+}
+
+function getEffectivePixelRatio(isLowGpu = false) {
+    const mobile = isMobileDevice();
+    const cap = mobile ? 1.25 : isLowGpu ? 1.25 : Math.min(CONFIG.render.pixelRatio, 1.5);
+    return Math.min(window.devicePixelRatio || 1, cap);
+}
+
+let cachedLowGpu = false;
 
 export function initScene() {
     const container = document.getElementById('canvas-container');
@@ -45,7 +64,7 @@ export function initScene() {
     camera.position.set(0, 2.0, computeResponsiveCameraZ());
 
     renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isMobileDevice(),
         alpha: false,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
@@ -55,16 +74,15 @@ export function initScene() {
     const gl = renderer.getContext();
     const dbg = gl?.getExtension('WEBGL_debug_renderer_info');
     const gpuStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
-    const isLowGpu = /SwiftShader|Intel|llvmpipe/i.test(gpuStr);
-    const maxPR = isLowGpu ? Math.min(CONFIG.render.pixelRatio, 1.25) : CONFIG.render.pixelRatio;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
+    cachedLowGpu = /SwiftShader|Intel|llvmpipe/i.test(gpuStr);
+    renderer.setPixelRatio(getEffectivePixelRatio(cachedLowGpu));
 
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.42;
     container.appendChild(renderer.domElement);
 
     mainGroup = new THREE.Group();
-    mainGroup.position.y = 1.4;
+    mainGroup.position.y = computeResponsiveMainY();
     scene.add(mainGroup);
 
     setupEnvironment();
@@ -73,6 +91,11 @@ export function initScene() {
     setupPostProcessing();
 
     window.addEventListener('resize', onResize);
+}
+
+function computeResponsiveMainY() {
+    const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+    return aspect < 1.0 ? 2.1 : 1.4;
 }
 
 function computeResponsiveCameraZ() {
@@ -157,8 +180,10 @@ function setupControls() {
 
 function setupPostProcessing() {
     const theme = THEMES[STATE.theme] || THEMES.gold;
+    const bloomW = Math.max(1, Math.floor(window.innerWidth * 0.5));
+    const bloomH = Math.max(1, Math.floor(window.innerHeight * 0.5));
     bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        new THREE.Vector2(bloomW, bloomH),
         theme.bloomStrength,
         theme.bloomRadius,
         theme.bloomThreshold
@@ -171,19 +196,21 @@ function setupPostProcessing() {
 
 export function updateSceneTheme(mix) {
     if (!scene || !bloomPass) return;
+    if (Math.abs(mix - lastAppliedSceneMix) < 0.0005) return;
+    lastAppliedSceneMix = mix;
 
     _tmpColor.copy(_bgGold).lerp(_bgIce, mix);
     scene.background.copy(_tmpColor);
     scene.fog.color.copy(_tmpColor);
 
     if (innerLightUpper) {
-        innerLightUpper.color.setHex(0xffad58).lerp(new THREE.Color(0xc4b8ff), mix);
+        innerLightUpper.color.copy(_goldUpper).lerp(_iceUpper, mix);
     }
     if (innerLightLower) {
-        innerLightLower.color.setHex(0xff9642).lerp(new THREE.Color(0xa6d2ff), mix);
+        innerLightLower.color.copy(_goldLower).lerp(_iceLower, mix);
     }
     if (keyLight) {
-        keyLight.color.setHex(0xfff3de).lerp(new THREE.Color(0xf0f6ff), mix);
+        keyLight.color.copy(_goldKey).lerp(_iceKey, mix);
     }
 
     bloomPass.strength = THREE.MathUtils.lerp(THEMES.gold.bloomStrength, THEMES.ice.bloomStrength, mix);
@@ -198,6 +225,10 @@ export function onResize() {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
 
+    if (mainGroup) {
+        mainGroup.position.y = computeResponsiveMainY();
+    }
+
     // 若用户未主动缩放拖拽，根据新长宽比自动微调相机视距
     if (!STATE.userControllingCamera && controls) {
         const targetZ = computeResponsiveCameraZ();
@@ -206,7 +237,13 @@ export function onResize() {
         controls.update();
     }
 
+    const pr = getEffectivePixelRatio(cachedLowGpu);
+    renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
+    composer.setPixelRatio(pr);
     composer.setSize(w, h);
-    if (bloomPass) bloomPass.setSize(w, h);
+    // 保持 UnrealBloomPass 半分辨率，降低 4x GPU 填充率消耗
+    if (bloomPass) {
+        bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    }
 }

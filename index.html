@@ -29,15 +29,17 @@
     <div id="canvas-container"></div>
 
     <div id="ui-layer">
-        <!-- 左上角：操作胶囊 + 发光标题 + 实时倒计时 -->
+        <!-- 左上角：操作胶囊 + 发光标题 + 实时倒计时（移动端自动切换为单行顶栏） -->
         <header class="hud-top-left">
+            <div class="hud-brand">
+                <h1 id="tree-title">Merry Christmas</h1>
+                <p id="countdown-text">距离圣诞节还有 00 天 00:00:00</p>
+            </div>
             <div class="top-pills">
-                <button class="pill-btn" id="make-gift-btn" type="button">制作礼物盒</button>
-                <button class="pill-btn" id="gesture-guide-btn" type="button">手势怎么玩</button>
+                <button class="pill-btn" id="make-gift-btn" type="button"><span class="label-full">制作礼物盒</span><span class="label-short">礼盒</span></button>
+                <button class="pill-btn" id="gesture-guide-btn" type="button"><span class="label-full">手势怎么玩</span><span class="label-short">手势</span></button>
                 <button class="pill-btn" id="fullscreen-btn" type="button">全屏</button>
             </div>
-            <h1 id="tree-title">Merry Christmas</h1>
-            <p id="countdown-text">距离圣诞节还有 00 天 00:00:00</p>
         </header>
 
         <!-- 右上角：摄像头手势画中画预览（仅开启手势后显示） -->
@@ -47,9 +49,9 @@
             <div id="status-info">准备中…</div>
         </aside>
 
-        <!-- 底部：特斯拉触控友好玻璃控制栏 -->
+        <!-- 底部：特斯拉触控友好玻璃控制栏（移动端双行紧凑胶囊） -->
         <footer class="bottom-dock">
-            <div class="dock-subrow">
+            <div class="dock-subrow desktop-only">
                 <label class="theme-picker">
                     <span>样式</span>
                     <select id="theme-select" aria-label="切换视觉主题">
@@ -61,20 +63,26 @@
             </div>
 
             <div class="dock-buttons">
-                <button class="dock-btn" id="morph-btn" type="button">散开圣诞树</button>
-                <button class="dock-btn" id="zoom-photo-btn" type="button">放大照片</button>
-                <button class="dock-btn btn-music" id="music-btn" type="button">打开音乐</button>
-                <button class="dock-btn btn-camera" id="camera-btn" type="button">开启摄像头手势</button>
-                <label class="dock-btn">
-                    挂照片到树上
-                    <input type="file" id="file-input" multiple accept="image/*">
-                </label>
-                <button class="dock-btn" id="clear-photos-btn" type="button">清除树上照片</button>
-                <label class="wish-pill">
-                    <span>祈福语</span>
-                    <input type="text" id="wish-input" value="Merry Christmas" maxlength="32" aria-label="编辑祈福语">
-                </label>
-                <button class="dock-btn" id="hide-ui-btn" type="button">隐藏界面</button>
+                <div class="dock-row dock-row-primary">
+                    <button class="dock-btn mobile-only theme-toggle-btn" id="mobile-theme-btn" type="button" aria-label="切换主题">黑金星空</button>
+                    <button class="dock-btn" id="morph-btn" type="button">散开圣诞树</button>
+                    <button class="dock-btn" id="zoom-photo-btn" type="button">放大照片</button>
+                    <button class="dock-btn btn-music" id="music-btn" type="button">打开音乐</button>
+                </div>
+                <div class="dock-row dock-row-secondary">
+                    <button class="dock-btn btn-camera" id="camera-btn" type="button"><span class="label-full">开启摄像头手势</span><span class="label-short">手势</span></button>
+                    <label class="dock-btn">
+                        <span class="label-full">挂照片到树上</span><span class="label-short">挂照片</span>
+                        <input type="file" id="file-input" multiple accept="image/*">
+                    </label>
+                    <button class="dock-btn" id="clear-photos-btn" type="button"><span class="label-full">清除树上照片</span><span class="label-short">清除</span></button>
+                    <label class="wish-pill desktop-only">
+                        <span>祈福语</span>
+                        <input type="text" id="wish-input" value="Merry Christmas" maxlength="32" aria-label="编辑祈福语">
+                    </label>
+                    <button class="dock-btn mobile-only" id="wish-mobile-btn" type="button">祈福语</button>
+                    <button class="dock-btn" id="hide-ui-btn" type="button"><span class="label-full">隐藏界面</span><span class="label-short">隐藏</span></button>
+                </div>
             </div>
 
             <p class="privacy-note">照片只在当前浏览器中展示</p>
@@ -84,12 +92,39 @@
     <!-- 隐藏界面后的右下角微弱恢复胶囊（适配无实体 H 键的车机触控屏） -->
     <button id="restore-ui-pill" type="button" hidden>显示界面</button>
 
-    <!-- 放大照片时的轻量控制浮条 -->
-    <div id="photo-focus-bar" hidden>
-        <button class="pill-btn" id="prev-photo-btn" type="button">上一张</button>
-        <span id="photo-focus-caption">圣诞回忆</span>
-        <button class="pill-btn" id="next-photo-btn" type="button">下一张</button>
-        <button class="pill-btn pill-accent" id="close-photo-btn" type="button">关闭放大</button>
+    <!-- 高清无抖动 HTML 拍立得放大弹窗（零 WebGL Bloom 模糊、零相机追踪抖动） -->
+    <div id="photo-lightbox" class="modal-backdrop polaroid-backdrop" hidden>
+        <div class="polaroid-stage" role="dialog" aria-modal="true" aria-labelledby="polaroid-lightbox-title">
+            <figure class="polaroid-card" id="polaroid-card">
+                <div class="polaroid-photo-frame">
+                    <img id="polaroid-lightbox-img" src="" alt="十九高清拍立得照片">
+                </div>
+                <figcaption class="polaroid-caption">
+                    <h2 id="polaroid-lightbox-title">异瞳小天使十九</h2>
+                    <p id="polaroid-lightbox-subtitle">Heterochromia Angel</p>
+                </figcaption>
+            </figure>
+            <div id="photo-focus-bar" class="polaroid-controls">
+                <button class="pill-btn" id="prev-photo-btn" type="button">上一张</button>
+                <span id="photo-focus-caption">1 / 22</span>
+                <button class="pill-btn" id="next-photo-btn" type="button">下一张</button>
+                <button class="pill-btn pill-accent" id="close-photo-btn" type="button">关闭放大</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 移动端祈福语编辑弹窗（16px 字号避免 iOS Safari 自动放大页面） -->
+    <div id="wish-modal" class="modal-backdrop" hidden>
+        <div class="modal-card wish-card" role="dialog" aria-modal="true" aria-labelledby="wish-modal-heading">
+            <button class="modal-close" data-close-modal="wish-modal" type="button" aria-label="关闭">×</button>
+            <h2 id="wish-modal-heading">修改圣诞祈福语</h2>
+            <p class="modal-sub">将同步显示在页面左上角标题处，最多 32 个字符。</p>
+            <input type="text" id="wish-modal-input" class="wish-modal-input" value="Merry Christmas" maxlength="32" placeholder="输入你的圣诞祝福">
+            <div class="modal-actions">
+                <button class="dock-btn" data-close-modal="wish-modal" type="button">取消</button>
+                <button class="dock-btn btn-camera" id="save-wish-btn" type="button">确认更新</button>
+            </div>
+        </div>
     </div>
 
     <!-- 拆礼盒惊喜弹窗（支持图文盲盒写真卡 + 节庆徽章卡片） -->

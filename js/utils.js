@@ -78,10 +78,10 @@ export function getBundledCardCount() {
     return BUNDLED_ART_CARDS.length;
 }
 
-export function createBundledPolaroidTexture(index) {
+export function createBundledPolaroidTexture(index, maxAnisotropy = 4) {
     const spec = BUNDLED_ART_CARDS[index % BUNDLED_ART_CARDS.length];
-    const w = 512;
-    const h = 600;
+    const w = 640;
+    const h = 770;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -90,9 +90,9 @@ export function createBundledPolaroidTexture(index) {
     ctx.fillStyle = '#ddd6c7';
     ctx.fillRect(0, 0, w, h);
 
-    const pad = 28;
+    const pad = 32;
     const artW = w - pad * 2;
-    const artH = 438;
+    const artH = artW;
     ctx.save();
     ctx.beginPath();
     ctx.rect(pad, pad, artW, artH);
@@ -108,22 +108,26 @@ export function createBundledPolaroidTexture(index) {
     ctx.restore();
 
     ctx.fillStyle = '#1f1812';
-    ctx.font = '700 28px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    ctx.font = '700 34px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(spec.title, w / 2, 520);
+    ctx.fillText(spec.title, w / 2, 666);
 
     ctx.fillStyle = '#5c4d3c';
-    ctx.font = '600 18px Georgia, "Times New Roman", serif';
-    ctx.fillText(spec.subtitle, w / 2, 558);
+    ctx.font = '600 22px Georgia, "Times New Roman", serif';
+    ctx.fillText(spec.subtitle, w / 2, 712);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = Math.min(8, maxAnisotropy || 4);
     return { texture, title: spec.title, subtitle: spec.subtitle };
 }
 
-export function createPolaroidFromImage(img, caption = '专属圣诞回忆', subtitle = 'Merry Christmas') {
-    const w = 512;
-    const h = 608;
+export function createPolaroidFromImage(img, caption = '专属圣诞回忆', subtitle = 'Merry Christmas', maxAnisotropy = 4) {
+    const w = 640;
+    const h = 770;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -133,9 +137,9 @@ export function createPolaroidFromImage(img, caption = '专属圣诞回忆', sub
     ctx.fillStyle = '#c8c1b4';
     ctx.fillRect(0, 0, w, h);
 
-    const pad = 26;
+    const pad = 32;
     const artW = w - pad * 2;
-    const artH = 448;
+    const artH = artW;
 
     const imgRatio = img.width / img.height;
     const boxRatio = artW / artH;
@@ -147,6 +151,8 @@ export function createPolaroidFromImage(img, caption = '专属圣诞回忆', sub
         sh = img.width / boxRatio;
         sy = (img.height - sh) / 2;
     }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, sx, sy, sw, sh, pad, pad, artW, artH);
 
     // 照片内边缘细微阴影框，更有真实实体拍立得质感
@@ -155,17 +161,20 @@ export function createPolaroidFromImage(img, caption = '专属圣诞回忆', sub
     ctx.strokeRect(pad, pad, artW, artH);
 
     ctx.fillStyle = '#1b1510';
-    ctx.font = '700 26px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    ctx.font = '700 32px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(String(caption || '').slice(0, 16), w / 2, 526);
+    ctx.fillText(String(caption || '').slice(0, 16), w / 2, 666);
 
     ctx.fillStyle = '#5a4d40';
-    ctx.font = '600 17px Georgia, "Times New Roman", serif';
-    ctx.fillText(String(subtitle || '').slice(0, 28), w / 2, 562);
+    ctx.font = '600 21px Georgia, "Times New Roman", serif';
+    ctx.fillText(String(subtitle || '').slice(0, 28), w / 2, 712);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = Math.min(8, maxAnisotropy || 4);
     return texture;
 }
 

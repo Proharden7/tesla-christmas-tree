@@ -3,7 +3,6 @@
  * 避免国内网络 / 车载浏览器冷启动阻塞；加载失败或无摄像头时自动保持触控/鼠标模式。
  */
 import { CONFIG, STATE } from './config.js';
-import { particleSystem } from './particle.js';
 
 const MODULE_URLS = [
     'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm',
@@ -76,10 +75,10 @@ async function createHandLandmarker(visionMod) {
 
 /**
  * 启动摄像头与手势识别。
- * @param {{onStatus?: (msg: string)=>void, onToast?: (msg: string)=>void, onStop?: ()=>void}} callbacks
+ * @param {{onStatus?: (msg: string)=>void, onToast?: (msg: string)=>void, onPinchPhoto?: ()=>void, onModeGesture?: (mode: 'TREE'|'SCATTER')=>void}} callbacks
  */
 export async function startGestures(callbacks = {}) {
-    const { onStatus = () => {}, onToast = () => {} } = callbacks;
+    const { onStatus = () => {}, onToast = () => {}, onPinchPhoto = null, onModeGesture = null } = callbacks;
     const wrapper = document.getElementById('webcam-wrapper');
     videoEl = document.getElementById('webcam');
 
@@ -118,7 +117,7 @@ export async function startGestures(callbacks = {}) {
     const startLoop = () => {
         if (!STATE.cameraActive) return;
         onStatus('摄像头就绪 · 伸出手掌试试');
-        predictLoop(onStatus);
+        predictLoop(onStatus, onPinchPhoto, onModeGesture);
     };
 
     if (videoEl.readyState >= 2) {
@@ -145,16 +144,16 @@ export function stopGestures() {
     if (wrapper) wrapper.hidden = true;
 }
 
-function predictLoop(onStatus) {
+function predictLoop(onStatus, onPinchPhoto, onModeGesture) {
     if (!STATE.cameraActive) return;
-    rafId = requestAnimationFrame(() => predictLoop(onStatus));
+    rafId = requestAnimationFrame(() => predictLoop(onStatus, onPinchPhoto, onModeGesture));
 
     if (!handLandmarker || !videoEl || videoEl.currentTime === lastVideoTime) return;
     lastVideoTime = videoEl.currentTime;
 
     try {
         const result = handLandmarker.detectForVideo(videoEl, performance.now());
-        processGestures(result, onStatus);
+        processGestures(result, onStatus, onPinchPhoto, onModeGesture);
         consecutiveErrors = 0;
     } catch {
         if (++consecutiveErrors === 30) {
@@ -163,7 +162,7 @@ function predictLoop(onStatus) {
     }
 }
 
-function processGestures(result, onStatus) {
+function processGestures(result, onStatus, onPinchPhoto, onModeGesture) {
     if (!result.landmarks?.length) {
         STATE.hand.detected = false;
         onStatus('未检测到手势 · 请将手置于画面中');
@@ -193,20 +192,22 @@ function processGestures(result, onStatus) {
 
     const g = CONFIG.gestures;
     if (extensionRatio < g.fistExtensionRatio) {
-        STATE.mode = 'TREE';
-        STATE.focusTarget = null;
+        if (onModeGesture) onModeGesture('TREE');
+        else STATE.mode = 'TREE';
+        onStatus(MODE_LABEL.TREE);
+        return;
     } else if (pinchRatio < g.pinchRatio) {
-        if (STATE.mode !== 'FOCUS') {
-            STATE.mode = 'FOCUS';
-            const photos = particleSystem.filter((p) => p.type === 'PHOTO');
-            STATE.focusTarget = photos.length
-                ? photos[Math.floor(Math.random() * photos.length)].mesh
-                : null;
+        if (!STATE.photoLightboxOpen) {
+            onPinchPhoto?.();
         }
+        onStatus(MODE_LABEL.FOCUS);
+        return;
     } else if (extensionRatio > g.openExtensionRatio) {
-        STATE.mode = 'SCATTER';
-        STATE.focusTarget = null;
+        if (onModeGesture) onModeGesture('SCATTER');
+        else STATE.mode = 'SCATTER';
+        onStatus(MODE_LABEL.SCATTER);
+        return;
     }
 
-    onStatus(MODE_LABEL[STATE.mode] || STATE.mode);
+    onStatus(STATE.photoLightboxOpen ? MODE_LABEL.FOCUS : (MODE_LABEL[STATE.mode] || STATE.mode));
 }

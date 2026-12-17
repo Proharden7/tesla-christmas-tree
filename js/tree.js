@@ -8,7 +8,7 @@
  * - 树底环形铁轨（双金属轨 + 64 根枕木）+ 动态环绕 3D 圣诞小火车（蒸汽机车+车头灯+两节礼物车厢）
  */
 import * as THREE from 'three';
-import { CONFIG, STATE, THEMES } from './config.js';
+import { CONFIG, STATE, THEMES, isMobileDevice } from './config.js';
 import { mainGroup, camera, clock } from './scene.js';
 import { Particle, particleSystem, registerInstancedMesh } from './particle.js';
 import { createCaneTexture, damp } from './utils.js';
@@ -159,7 +159,8 @@ function createNeedles() {
  */
 function createOrnaments() {
     const baubleCount = CONFIG.particles.ornamentCount;
-    const sphereGeo = new THREE.SphereGeometry(0.32, 22, 22);
+    const mobile = isMobileDevice();
+    const sphereGeo = new THREE.SphereGeometry(0.32, mobile ? 10 : 12, mobile ? 8 : 10);
     const baubleMat = new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         metalness: 0.82,
@@ -251,10 +252,10 @@ function createGiftBoxes() {
     const ribB = new THREE.BoxGeometry(0.17, 0.90, 1.05);
     const lidRim = new THREE.BoxGeometry(1.06, 0.14, 1.06);
     lidRim.translate(0, 0.36, 0);
-    const bowL = new THREE.TorusGeometry(0.15, 0.045, 8, 16);
+    const bowL = new THREE.TorusGeometry(0.15, 0.045, 6, 10);
     bowL.rotateZ(0.5);
     bowL.translate(-0.13, 0.50, 0);
-    const bowR = new THREE.TorusGeometry(0.15, 0.045, 8, 16);
+    const bowR = new THREE.TorusGeometry(0.15, 0.045, 6, 10);
     bowR.rotateZ(-0.5);
     bowR.translate(0.13, 0.50, 0);
 
@@ -338,7 +339,7 @@ function createGiftBoxes() {
  */
 function createFairyLights() {
     const count = CONFIG.particles.fairyLightCount;
-    const geo = new THREE.SphereGeometry(0.082, 8, 8);
+    const geo = new THREE.SphereGeometry(0.082, 6, 5);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     fairyMesh = makeInstanced(geo, mat, count);
@@ -391,7 +392,7 @@ function createSpiralGarland() {
     }
 
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geo = new THREE.TubeGeometry(curve, 160, 0.036, 8, false);
+    const geo = new THREE.TubeGeometry(curve, 110, 0.036, 6, false);
     spiralMat = new THREE.MeshStandardMaterial({
         color: THEMES.gold.ribbonColor,
         metalness: 0.88,
@@ -471,9 +472,9 @@ function createRailwayAndTrain() {
         roughness: 0.25,
     });
 
-    const railOuter = new THREE.Mesh(new THREE.TorusGeometry(trackRadius + 0.36, 0.045, 8, 112), railOuterMat);
+    const railOuter = new THREE.Mesh(new THREE.TorusGeometry(trackRadius + 0.36, 0.045, 6, 72), railOuterMat);
     railOuter.rotation.x = Math.PI / 2;
-    const railInner = new THREE.Mesh(new THREE.TorusGeometry(trackRadius - 0.36, 0.045, 8, 112), railInnerMat);
+    const railInner = new THREE.Mesh(new THREE.TorusGeometry(trackRadius - 0.36, 0.045, 6, 72), railInnerMat);
     railInner.rotation.x = Math.PI / 2;
     railwayGroup.add(railOuter, railInner);
 
@@ -553,7 +554,7 @@ function createRailwayAndTrain() {
     // 3 朵轻微飘起的蒸汽小圆云
     const puffMat = new THREE.MeshBasicMaterial({ color: 0xf2ece1, transparent: true, opacity: 0.45 });
     for (let s = 0; s < 3; s++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.12 + s * 0.04, 10, 10), puffMat);
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.12 + s * 0.04, 7, 6), puffMat);
         puff.position.set(0, 1.45 + s * 0.28, 0.52 - s * 0.22);
         steamPuffs.push({ mesh: puff, phase: s * 2.1 });
         loco.add(puff);
@@ -618,7 +619,7 @@ export function updateTreeVisuals(dt) {
     const morph = STATE.morph;
     const lightUp = STATE.lightUp;
 
-    // 1. 仅当主题渐变发生改变时才重刷 InstancedMesh 颜色表，稳态零开销
+    // 1. 仅当主题渐变发生改变时才重刷 InstancedMesh 与轨道/列车颜色表，稳态零开销
     if (Math.abs(mix - lastAppliedColorMix) > 0.0005) {
         lastAppliedColorMix = mix;
 
@@ -663,49 +664,26 @@ export function updateTreeVisuals(dt) {
             }
             fairyMesh.instanceColor.needsUpdate = true;
         }
-    }
 
-    // 2. 螺旋金属彩带
-    const treeVisible = (1.0 - THREE.MathUtils.smoothstep(morph, 0.04, 0.55)) * THREE.MathUtils.smoothstep(lightUp, 0.15, 0.95);
-    if (spiralMat && spiralRibbon) {
-        _cA.setHex(THEMES.gold.ribbonColor);
-        _cB.setHex(THEMES.ice.ribbonColor);
-        spiralMat.color.copy(_cA).lerp(_cB, mix);
-        spiralMat.emissive.copy(spiralMat.color);
-        spiralMat.opacity = 0.88 * treeVisible;
-        spiralRibbon.visible = spiralMat.opacity > 0.02;
-    }
-
-    // 3. 树顶 3D 金属五角星 + 实光照明
-    if (star) {
-        star.lookAt(camera.position);
-
-        const sReveal = THREE.MathUtils.smoothstep(lightUp, 0.7, 1.0);
-        const starScale = THREE.MathUtils.lerp(1.0, 0.001, THREE.MathUtils.smoothstep(morph, 0.1, 0.65)) * Math.max(sReveal, 0.001);
-        star.scale.lerp(_starScaleVec.setScalar(starScale), damp(6, dt));
-
-        _cA.setHex(THEMES.gold.starColor);
-        _cB.setHex(THEMES.ice.starColor);
-        star.material.color.copy(_cA).lerp(_cB, mix);
-
-        _cA.setHex(THEMES.gold.starEmissive);
-        _cB.setHex(THEMES.ice.starEmissive);
-        star.material.emissive.copy(_cA).lerp(_cB, mix);
-        star.material.emissiveIntensity = 2.15 + 0.35 * Math.sin(t * 2.1);
-
-        if (starLight) {
-            starLight.color.copy(star.material.emissive);
-            starLight.intensity = 5.4 * Math.max(1 - morph, 0) * sReveal;
+        if (spiralMat) {
+            _cA.setHex(THEMES.gold.ribbonColor);
+            _cB.setHex(THEMES.ice.ribbonColor);
+            spiralMat.color.copy(_cA).lerp(_cB, mix);
+            spiralMat.emissive.copy(spiralMat.color);
         }
-    }
 
-    // 4. 环形铁轨与圣诞小火车动画
-    if (railwayGroup) {
-        const railReveal = (1.0 - THREE.MathUtils.smoothstep(morph, 0.05, 0.55)) * THREE.MathUtils.smoothstep(lightUp, 0.1, 0.75);
-        railwayGroup.scale.setScalar(Math.max(railReveal, 0.0001));
-        railwayGroup.visible = railReveal > 0.02;
+        if (star) {
+            _cA.setHex(THEMES.gold.starColor);
+            _cB.setHex(THEMES.ice.starColor);
+            star.material.color.copy(_cA).lerp(_cB, mix);
 
-        if (railwayGroup.visible) {
+            _cA.setHex(THEMES.gold.starEmissive);
+            _cB.setHex(THEMES.ice.starEmissive);
+            star.material.emissive.copy(_cA).lerp(_cB, mix);
+            if (starLight) starLight.color.copy(star.material.emissive);
+        }
+
+        if (railOuterMat && railInnerMat && sleeperMat && locoMatPrimary && locoMatSecondary && locoMatTrim) {
             _cA.setHex(THEMES.gold.railColor);
             _cB.setHex(THEMES.ice.railColor);
             railOuterMat.color.copy(_cA).lerp(_cB, mix);
@@ -726,7 +704,37 @@ export function updateTreeVisuals(dt) {
             _cA.setHex(THEMES.gold.trainTrim);
             _cB.setHex(THEMES.ice.trainTrim);
             locoMatTrim.color.copy(_cA).lerp(_cB, mix);
+        }
+    }
 
+    // 2. 螺旋金属彩带
+    const treeVisible = (1.0 - THREE.MathUtils.smoothstep(morph, 0.04, 0.55)) * THREE.MathUtils.smoothstep(lightUp, 0.15, 0.95);
+    if (spiralMat && spiralRibbon) {
+        spiralMat.opacity = 0.88 * treeVisible;
+        spiralRibbon.visible = spiralMat.opacity > 0.02;
+    }
+
+    // 3. 树顶 3D 金属五角星 + 实光照明
+    if (star) {
+        star.lookAt(camera.position);
+
+        const sReveal = THREE.MathUtils.smoothstep(lightUp, 0.7, 1.0);
+        const starScale = THREE.MathUtils.lerp(1.0, 0.001, THREE.MathUtils.smoothstep(morph, 0.1, 0.65)) * Math.max(sReveal, 0.001);
+        star.scale.lerp(_starScaleVec.setScalar(starScale), damp(6, dt));
+        star.material.emissiveIntensity = 2.15 + 0.35 * Math.sin(t * 2.1);
+
+        if (starLight) {
+            starLight.intensity = 5.4 * Math.max(1 - morph, 0) * sReveal;
+        }
+    }
+
+    // 4. 环形铁轨与圣诞小火车动画
+    if (railwayGroup) {
+        const railReveal = (1.0 - THREE.MathUtils.smoothstep(morph, 0.05, 0.55)) * THREE.MathUtils.smoothstep(lightUp, 0.1, 0.75);
+        railwayGroup.scale.setScalar(Math.max(railReveal, 0.0001));
+        railwayGroup.visible = railReveal > 0.02;
+
+        if (railwayGroup.visible) {
             // 小火车沿逆时针/顺时针平滑绕树行进
             trainAngle += 0.36 * dt;
             const trackR = 10.6;
