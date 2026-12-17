@@ -1,117 +1,179 @@
 /**
- * MediaPipe 手势识别。
- *
- * 设计前提：这一整块都是「锦上添花」。没有摄像头、用户拒绝授权、CDN 连不上，
- * 都只会让手势失效，绝不能影响 3D 场景的渲染 —— 旧版本把 `await initMediaPipe()`
- * 放在 init() 里且没有兜底，模型下载一失败就永远停在 loading 界面。
+ * 懒加载 MediaPipe 手势识别：仅在用户点击「开启摄像头手势」时才按需加载，
+ * 避免国内网络 / 车载浏览器冷启动阻塞；加载失败或无摄像头时自动保持触控/鼠标模式。
  */
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { CONFIG, STATE } from './config.js';
 import { particleSystem } from './particle.js';
-import { setStatus, setDebug } from './ui.js';
 
-const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
+const MODULE_URLS = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm',
+    'https://unpkg.com/@mediapipe/tasks-vision@0.10.3/+esm',
+];
+
+const WASM_BASES = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm',
+];
+
 const MODEL_PATH =
     'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 const MODE_LABEL = {
     TREE: '握拳 · 聚成树',
     SCATTER: '张开 · 星云',
-    FOCUS: '捏合 · 看照片',
+    FOCUS: '捏合 · 放大照片',
 };
 
-// 连续出错多少帧才提示用户（偶发单帧失败不值得打扰）
-const ERROR_LIMIT = 30;
-
 let handLandmarker = null;
-let video = null;
+let videoEl = null;
+let mediaStream = null;
+let rafId = 0;
 let lastVideoTime = -1;
 let consecutiveErrors = 0;
 
-/** @returns {Promise<boolean>} 手势是否成功启用 */
-export async function initGestures() {
-    video = document.getElementById('webcam');
-
-    try {
-        const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
-        handLandmarker = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
-            runningMode: 'VIDEO',
-            numHands: 1,
-        });
-    } catch (err) {
-        console.warn('[tree] 手势模型加载失败，仅鼠标模式可用', err);
-        disableWebcamUI('手势模型加载失败 · 鼠标仍可操作');
-        return false;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-        disableWebcamUI('此浏览器不支持摄像头 · 鼠标仍可操作');
-        return false;
-    }
-
-    try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
-        });
-        video.srcObject = stream;
-        video.addEventListener('loadeddata', predictWebcam, { once: true });
-        setStatus('摄像头已开启，伸手试试');
-        return true;
-    } catch (err) {
-        console.warn('[tree] 摄像头不可用', err);
-        disableWebcamUI('摄像头不可用 · 鼠标仍可操作');
-        return false;
-    }
+function withTimeout(promise, ms, label) {
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timeout`)), ms)),
+    ]);
 }
 
-function disableWebcamUI(message) {
-    const wrapper = document.getElementById('webcam-wrapper');
-    if (wrapper) wrapper.style.display = 'none';
-    setStatus(message);
-}
-
-function predictWebcam() {
-    // rAF 必须排在最前：一旦 detectForVideo 抛错（video 尚未就绪、GPU 上下文
-    // 丢失、ROI 异常），循环就再也排不上队，手势会在余下的整个会话里静默失效。
-    requestAnimationFrame(predictWebcam);
-
-    if (!handLandmarker || video.currentTime === lastVideoTime) return;
-    lastVideoTime = video.currentTime;
-
-    try {
-        processGestures(handLandmarker.detectForVideo(video, performance.now()));
-    } catch (err) {
-        // 偶发一帧失败无所谓，下一帧再来；连续失败才值得提醒
-        if (++consecutiveErrors === ERROR_LIMIT) {
-            console.warn(`[tree] 手势识别连续 ${ERROR_LIMIT} 帧出错，已降级为鼠标操作`, err);
-            setStatus('手势识别异常 · 鼠标仍可操作');
+async function loadVisionModule() {
+    let lastErr = null;
+    for (const url of MODULE_URLS) {
+        try {
+            return await withTimeout(import(url), 6500, 'MediaPipe JS');
+        } catch (err) {
+            lastErr = err;
         }
-        return;
     }
+    throw lastErr || new Error('MediaPipe load failed');
+}
 
-    consecutiveErrors = 0;
+async function createHandLandmarker(visionMod) {
+    const { FilesetResolver, HandLandmarker } = visionMod;
+    let lastErr = null;
+
+    for (const wasmBase of WASM_BASES) {
+        try {
+            const vision = await withTimeout(FilesetResolver.forVisionTasks(wasmBase), 7000, 'MediaPipe WASM');
+            return await withTimeout(
+                HandLandmarker.createFromOptions(vision, {
+                    baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
+                    runningMode: 'VIDEO',
+                    numHands: 1,
+                }),
+                9000,
+                'HandLandmarker model'
+            );
+        } catch (err) {
+            lastErr = err;
+        }
+    }
+    throw lastErr || new Error('HandLandmarker init failed');
 }
 
 /**
- * 用「相对比例」而非绝对像素距离判定手势，
- * 这样手离摄像头远近不同也能稳定识别。
+ * 启动摄像头与手势识别。
+ * @param {{onStatus?: (msg: string)=>void, onToast?: (msg: string)=>void, onStop?: ()=>void}} callbacks
  */
-function processGestures(result) {
+export async function startGestures(callbacks = {}) {
+    const { onStatus = () => {}, onToast = () => {} } = callbacks;
+    const wrapper = document.getElementById('webcam-wrapper');
+    videoEl = document.getElementById('webcam');
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+        onToast('当前浏览器不支持摄像头，已保持触控/鼠标模式');
+        return false;
+    }
+
+    onStatus('正在请求摄像头权限…');
+
+    try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+        });
+    } catch {
+        onToast('未获取到摄像头权限，可继续使用触控或鼠标操作');
+        return false;
+    }
+
+    if (wrapper) wrapper.hidden = false;
+    videoEl.srcObject = mediaStream;
+    STATE.cameraActive = true;
+    onStatus('正在加载手势识别模型…');
+
+    try {
+        if (!handLandmarker) {
+            const mod = await loadVisionModule();
+            handLandmarker = await createHandLandmarker(mod);
+        }
+    } catch {
+        stopGestures();
+        onToast('手势识别模型加载超时（网络受限），已切换回触控/鼠标模式');
+        return false;
+    }
+
+    const startLoop = () => {
+        if (!STATE.cameraActive) return;
+        onStatus('摄像头就绪 · 伸出手掌试试');
+        predictLoop(onStatus);
+    };
+
+    if (videoEl.readyState >= 2) {
+        startLoop();
+    } else {
+        videoEl.addEventListener('loadeddata', startLoop, { once: true });
+    }
+    return true;
+}
+
+export function stopGestures() {
+    STATE.cameraActive = false;
+    STATE.hand.detected = false;
+    if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+    }
+    if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+    }
+    if (videoEl) videoEl.srcObject = null;
+    const wrapper = document.getElementById('webcam-wrapper');
+    if (wrapper) wrapper.hidden = true;
+}
+
+function predictLoop(onStatus) {
+    if (!STATE.cameraActive) return;
+    rafId = requestAnimationFrame(() => predictLoop(onStatus));
+
+    if (!handLandmarker || !videoEl || videoEl.currentTime === lastVideoTime) return;
+    lastVideoTime = videoEl.currentTime;
+
+    try {
+        const result = handLandmarker.detectForVideo(videoEl, performance.now());
+        processGestures(result, onStatus);
+        consecutiveErrors = 0;
+    } catch {
+        if (++consecutiveErrors === 30) {
+            onStatus('手势识别异常 · 鼠标仍可操作');
+        }
+    }
+}
+
+function processGestures(result, onStatus) {
     if (!result.landmarks?.length) {
         STATE.hand.detected = false;
-        setStatus('未检测到手');
-        setDebug('—');
+        onStatus('未检测到手势 · 请将手置于画面中');
         return;
     }
 
     const lm = result.landmarks[0];
     const wrist = lm[0];
-    const middleMCP = lm[9];   // 中指指根
+    const middleMCP = lm[9];
 
-    // 以「手腕→中指指根」为基准长度，抵消远近带来的尺度差异。
-    // 这道门槛必须在写 STATE.hand 之前：手太小说明人离得很远或识别不稳，
-    // 此时的坐标抖得厉害，一旦写进去就会直接甩动 SCATTER 模式下的视角。
     const handSize = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
     if (handSize < CONFIG.gestures.minHandSize) {
         STATE.hand.detected = false;
@@ -119,10 +181,6 @@ function processGestures(result) {
     }
 
     STATE.hand.detected = true;
-
-    // 取负号做镜像：预览画面用 CSS scaleX(-1) 翻转过（照镜子的直觉），
-    // 而 MediaPipe 给的是未翻转的原始坐标。不翻的话，用户看着预览里手往右移，
-    // 树却往反方向转 —— 画面和操作对不上。
     STATE.hand.x = -(middleMCP.x - 0.5) * 2;
     STATE.hand.y = (middleMCP.y - 0.5) * 2;
 
@@ -133,13 +191,7 @@ function processGestures(result) {
     const extensionRatio = avgTipDist / handSize;
     const pinchRatio = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handSize;
 
-    setDebug(
-        `size ${handSize.toFixed(3)} · ext ${extensionRatio.toFixed(2)} · pinch ${pinchRatio.toFixed(2)}`
-    );
-
     const g = CONFIG.gestures;
-
-    // 先判握拳：否则大拇指贴近食指时会被误判成「捏合」
     if (extensionRatio < g.fistExtensionRatio) {
         STATE.mode = 'TREE';
         STATE.focusTarget = null;
@@ -156,5 +208,5 @@ function processGestures(result) {
         STATE.focusTarget = null;
     }
 
-    setStatus(MODE_LABEL[STATE.mode] ?? STATE.mode);
+    onStatus(MODE_LABEL[STATE.mode] || STATE.mode);
 }

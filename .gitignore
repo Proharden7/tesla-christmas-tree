@@ -1,4 +1,4 @@
-# Python venv (leftover, not used by this project)
+# Python / tooling
 venv/
 __pycache__/
 
@@ -11,7 +11,11 @@ Thumbs.db
 # Node
 node_modules/
 
-# Personal photos — keep the folder, ignore its contents
+# Personal photos — keep folder, ignore contents
 images/*
 !images/.gitkeep
 !images/manifest.example.json
+!images/manifest.json
+
+# Stage 2 Douyin promo video assets (large binaries, keep out of GitHub Pages repo)
+video-assets/
