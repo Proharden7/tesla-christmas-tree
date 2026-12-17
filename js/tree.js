@@ -338,8 +338,7 @@ function createGiftBoxes() {
  */
 function createFairyLights() {
     const count = CONFIG.particles.fairyLightCount;
-    const geo = new THREE.SphereGeometry(0.068, 8, 8);
-    // MeshBasicMaterial 配合 HDR instanceColor 精准过阈值 0.82 产生星芒
+    const geo = new THREE.SphereGeometry(0.082, 8, 8);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
     fairyMesh = makeInstanced(geo, mat, count);
@@ -355,7 +354,7 @@ function createFairyLights() {
         const r = coneR * (0.76 + Math.random() * 0.28);
 
         const holder = new THREE.Object3D();
-        const s = 0.7 + Math.random() * 0.9;
+        const s = 0.78 + Math.random() * 0.95;
         holder.scale.setScalar(s);
 
         const p = new Particle(holder, 'FAIRY', false, { mesh: fairyMesh, index: i });
@@ -365,8 +364,8 @@ function createFairyLights() {
 
         const cIdx = i % THEMES.gold.fairyColors.length;
         fairyColorMeta.push({
-            gold: new THREE.Color(THEMES.gold.fairyColors[cIdx]).multiplyScalar(2.4),
-            ice: new THREE.Color(THEMES.ice.fairyColors[cIdx % THEMES.ice.fairyColors.length]).multiplyScalar(2.3),
+            gold: new THREE.Color(THEMES.gold.fairyColors[cIdx]).multiplyScalar(2.85),
+            ice: new THREE.Color(THEMES.ice.fairyColors[cIdx % THEMES.ice.fairyColors.length]).multiplyScalar(2.85),
         });
         fairyMesh.setColorAt(i, fairyColorMeta[i].gold);
     }
@@ -395,12 +394,12 @@ function createSpiralGarland() {
     const geo = new THREE.TubeGeometry(curve, 160, 0.036, 8, false);
     spiralMat = new THREE.MeshStandardMaterial({
         color: THEMES.gold.ribbonColor,
-        metalness: 0.85,
-        roughness: 0.2,
+        metalness: 0.88,
+        roughness: 0.18,
         emissive: THEMES.gold.ribbonColor,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 1.25,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.92,
     });
     spiralRibbon = new THREE.Mesh(geo, spiralMat);
     mainGroup.add(spiralRibbon);
@@ -437,15 +436,15 @@ function createStar() {
     const material = new THREE.MeshStandardMaterial({
         color: THEMES.gold.starColor,
         emissive: THEMES.gold.starEmissive,
-        emissiveIntensity: 1.45,
-        metalness: 0.88,
+        emissiveIntensity: 2.2,
+        metalness: 0.86,
         roughness: 0.12,
     });
 
     star = new THREE.Mesh(geometry, material);
     star.position.set(0, CONFIG.particles.treeHeight / 2 + 1.3, 0);
 
-    starLight = new THREE.PointLight(0xffb85c, 4.2, 22, 1.5);
+    starLight = new THREE.PointLight(0xffb85c, 5.4, 26, 1.4);
     starLight.position.set(0, 0, 0.8);
     star.add(starLight);
 
@@ -516,7 +515,7 @@ function createRailwayAndTrain() {
         roughness: 0.2,
     });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e1e22, metalness: 0.7, roughness: 0.35 });
-    const glowWinMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe194).multiplyScalar(1.9) });
+    const glowWinMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe194).multiplyScalar(2.6) });
 
     // --- 车头（蒸汽机车） ---
     const loco = new THREE.Group();
@@ -692,11 +691,11 @@ export function updateTreeVisuals(dt) {
         _cA.setHex(THEMES.gold.starEmissive);
         _cB.setHex(THEMES.ice.starEmissive);
         star.material.emissive.copy(_cA).lerp(_cB, mix);
-        star.material.emissiveIntensity = 1.28 + 0.25 * Math.sin(t * 2.1);
+        star.material.emissiveIntensity = 2.15 + 0.35 * Math.sin(t * 2.1);
 
         if (starLight) {
             starLight.color.copy(star.material.emissive);
-            starLight.intensity = 4.0 * Math.max(1 - morph, 0) * sReveal;
+            starLight.intensity = 5.4 * Math.max(1 - morph, 0) * sReveal;
         }
     }
 

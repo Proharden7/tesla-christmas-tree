@@ -30,9 +30,9 @@ export const THEMES = {
         trainSecondary: 0x193c28,
         trainTrim: 0xe2be6c,
         snowColor: 0xfaf3e6,
-        bloomStrength: 0.48,
-        bloomRadius: 0.38,
-        bloomThreshold: 0.82,
+        bloomStrength: 0.66,
+        bloomRadius: 0.50,
+        bloomThreshold: 0.62,
     },
     ice: {
         id: 'ice',
@@ -40,30 +40,30 @@ export const THEMES = {
         bg: 0x05070e,
         fog: 0x05070e,
         bodyBg: '#05070e',
-        foliageColors: [0x466687, 0x5c7fa3, 0x7396bd, 0x527096],
-        baubleColors: [0xe6eef8, 0x99c2eb, 0xf2eef7, 0xcab8de, 0xe0b6c8, 0xb2d1f2],
-        accentColor: 0xe4dcff,
+        foliageColors: [0x3c5b7d, 0x4f7196, 0x6285ab, 0x47668a],
+        baubleColors: [0xedf4ff, 0x9ecbff, 0xf7f2ff, 0xd1bfe8, 0xebc2d5, 0xb8daff],
+        accentColor: 0xf2ecff,
         giftPalette: [
-            { box: 0xcbd7e8, ribbon: 0x7a9cc4 }, // 霜银灰蓝 + 深冰蓝
-            { box: 0x6c8db5, ribbon: 0xf0ecf5 }, // 雾蓝 + 珍珠白
-            { box: 0xe6e2ec, ribbon: 0xb58ea6 }, // 珍珠白 + 柔玫瑰金
-            { box: 0xb695a8, ribbon: 0xf4efe8 }, // 烟熏玫瑰 + 奶油银
-            { box: 0x3f5878, ribbon: 0xdce4f2 }, // 午夜 slate 蓝 + 银白
-            { box: 0xc2b8d6, ribbon: 0xf7f2ea }, // 淡丁香紫 + 香槟银
+            { box: 0xd6e2f2, ribbon: 0x7aa0cc }, // 霜银灰蓝 + 深冰蓝
+            { box: 0x7c9ec7, ribbon: 0xf4f1fa }, // 雾蓝 + 珍珠白
+            { box: 0xedeaf5, ribbon: 0xc298b2 }, // 珍珠白 + 柔玫瑰金
+            { box: 0xc4a2b5, ribbon: 0xf7f3ec }, // 烟熏玫瑰 + 奶油银
+            { box: 0x526f94, ribbon: 0xe6edf8 }, // 星夜蓝灰 + 银白
+            { box: 0xcfc4e3, ribbon: 0xfaf5ee }, // 淡丁香紫 + 香槟银
         ],
-        starColor: 0xf4f0ff,
-        starEmissive: 0xcabaff,
-        fairyColors: [0xe6eeff, 0xbfd9ff, 0xf2dcf7],
-        ribbonColor: 0xc7d6f2,
-        railColor: 0xa6bad9,
-        sleeperColor: 0x263142,
-        trainPrimary: 0x5c7ea6,
-        trainSecondary: 0xcbd5e6,
-        trainTrim: 0xe8dff5,
-        snowColor: 0xe8f1ff,
-        bloomStrength: 0.50,
-        bloomRadius: 0.40,
-        bloomThreshold: 0.80,
+        starColor: 0xf7f5ff,
+        starEmissive: 0xd4c7ff,
+        fairyColors: [0xf0f6ff, 0xc9e0ff, 0xf7e6fc],
+        ribbonColor: 0xdbe6ff,
+        railColor: 0xbcd0ed,
+        sleeperColor: 0x334157,
+        trainPrimary: 0x6f94bd,
+        trainSecondary: 0xd8e2f0,
+        trainTrim: 0xf0e9fa,
+        snowColor: 0xeef5ff,
+        bloomStrength: 0.58,
+        bloomRadius: 0.48,
+        bloomThreshold: 0.72,
     },
 };
 
@@ -110,7 +110,9 @@ export const CONFIG = {
             canopyGiftCount: 44,
             fairyLightCount: 780,
             dustCount: 900,
+            farStarCount: 750,
             snowCount: 560,
+            risingMoteCount: 320,
             pixelRatio: 2,
         },
         medium: {
@@ -121,7 +123,9 @@ export const CONFIG = {
             canopyGiftCount: 32,
             fairyLightCount: 520,
             dustCount: 550,
-            snowCount: 360,
+            farStarCount: 480,
+            snowCount: 380,
+            risingMoteCount: 210,
             pixelRatio: 1.5,
         },
         low: {
@@ -132,7 +136,9 @@ export const CONFIG = {
             canopyGiftCount: 24,
             fairyLightCount: 340,
             dustCount: 350,
+            farStarCount: 280,
             snowCount: 220,
+            risingMoteCount: 130,
             pixelRatio: 1.15,
         },
     },

@@ -139,7 +139,7 @@ export class Particle {
             return this.baseScale * (0.75 + 0.4 * Math.sin(clock.elapsedTime * 3.2 + this.twinklePhase)) * reveal;
         }
         if (this.type === 'FAIRY') {
-            const twinkle = 0.55 + 0.65 * Math.max(0, Math.sin(clock.elapsedTime * this.twinkleSpeed + this.twinklePhase));
+            const twinkle = 0.72 + 0.55 * Math.max(0, Math.sin(clock.elapsedTime * this.twinkleSpeed + this.twinklePhase));
             return this.baseScale * twinkle * reveal;
         }
         if (this.type === 'PHOTO') {

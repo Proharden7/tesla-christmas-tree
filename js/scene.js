@@ -25,7 +25,8 @@ export const clock = new THREE.Clock();
 
 let hemiLight = null;
 let keyLight = null;
-let innerLight = null;
+let innerLightUpper = null;
+let innerLightLower = null;
 let rimLight = null;
 
 const _bgGold = new THREE.Color(THEMES.gold.bg);
@@ -59,7 +60,7 @@ export function initScene() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
 
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.42;
     container.appendChild(renderer.domElement);
 
     mainGroup = new THREE.Group();
@@ -101,32 +102,36 @@ function setupEnvironment() {
         domeScene.add(mesh);
     };
 
-    makePanel(0xfff0d4, 4.2, [10, 14, 14], [14, 10]);   // 暖金主反光灯箱
-    makePanel(0xffd28a, 3.0, [0, 18, 0], [18, 18]);     // 顶棚柔光漫反射
-    makePanel(0x88b4ff, 2.2, [-16, 6, -12], [14, 12]);  // 冷月光侧轮廓反射
-    makePanel(0xc83a44, 1.4, [0, -14, 10], [16, 8]);    // 底部暖红微弱反光
+    makePanel(0xfff2dc, 5.6, [10, 14, 14], [14, 10]);   // 暖金主反光灯箱
+    makePanel(0xffd696, 4.2, [0, 18, 0], [18, 18]);     // 顶棚柔光漫反射
+    makePanel(0x9ec4ff, 3.0, [-16, 6, -12], [14, 12]);  // 冷月光侧轮廓反射
+    makePanel(0xd44852, 2.0, [0, -14, 10], [16, 8]);    // 底部暖红微弱反光
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(domeScene, 0.04).texture;
-    scene.environmentIntensity = 1.05;
+    scene.environmentIntensity = 1.45;
     pmrem.dispose();
 }
 
 function setupLights() {
-    hemiLight = new THREE.HemisphereLight(0xfff4e0, 0x161b26, 0.62);
+    hemiLight = new THREE.HemisphereLight(0xfff6e5, 0x1e2536, 0.88);
     scene.add(hemiLight);
 
-    keyLight = new THREE.DirectionalLight(0xfff1d6, 1.35);
+    keyLight = new THREE.DirectionalLight(0xfff3de, 1.68);
     keyLight.position.set(18, 28, 26);
     scene.add(keyLight);
 
-    innerLight = new THREE.PointLight(0xff9e44, 3.2, 26, 1.4);
-    innerLight.position.set(0, 2.5, 0);
-    mainGroup.add(innerLight);
+    innerLightUpper = new THREE.PointLight(0xffad58, 4.4, 24, 1.35);
+    innerLightUpper.position.set(0, 5.0, 0);
+    mainGroup.add(innerLightUpper);
 
-    rimLight = new THREE.SpotLight(0x7aa8ff, 340);
+    innerLightLower = new THREE.PointLight(0xff9642, 3.8, 22, 1.35);
+    innerLightLower.position.set(0, -4.5, 2.0);
+    mainGroup.add(innerLightLower);
+
+    rimLight = new THREE.SpotLight(0x8cb8ff, 460);
     rimLight.position.set(-28, 22, -28);
-    rimLight.angle = 0.62;
+    rimLight.angle = 0.65;
     rimLight.penumbra = 0.8;
     scene.add(rimLight);
 }
@@ -171,11 +176,14 @@ export function updateSceneTheme(mix) {
     scene.background.copy(_tmpColor);
     scene.fog.color.copy(_tmpColor);
 
-    if (innerLight) {
-        innerLight.color.setHex(0xff9e44).lerp(new THREE.Color(0xb8a6ff), mix);
+    if (innerLightUpper) {
+        innerLightUpper.color.setHex(0xffad58).lerp(new THREE.Color(0xc4b8ff), mix);
+    }
+    if (innerLightLower) {
+        innerLightLower.color.setHex(0xff9642).lerp(new THREE.Color(0xa6d2ff), mix);
     }
     if (keyLight) {
-        keyLight.color.setHex(0xfff1d6).lerp(new THREE.Color(0xeaf0ff), mix);
+        keyLight.color.setHex(0xfff3de).lerp(new THREE.Color(0xf0f6ff), mix);
     }
 
     bloomPass.strength = THREE.MathUtils.lerp(THEMES.gold.bloomStrength, THEMES.ice.bloomStrength, mix);
